@@ -3,6 +3,7 @@
 //   node scripts/sitio-ftp.mjs subir index.html privacidad.html   ← site/
 import { readFile, mkdir } from "node:fs/promises";
 import { Client } from "basic-ftp";
+import tls from "node:tls";
 
 const cp = {};
 for (const l of (await readFile(".cpanel.env", "utf8")).split(/\r?\n/)) {
@@ -12,7 +13,12 @@ for (const l of (await readFile(".cpanel.env", "utf8")).split(/\r?\n/)) {
 const [accion, ...archivos] = process.argv.slice(2);
 const c = new Client(30000);
 try {
-  await c.access({ host: cp.FTP_HOST, user: cp.FTP_USER, password: cp.FTP_PASS, port: Number(cp.FTP_PORT) || 21, secure: true, secureOptions: { rejectUnauthorized: false } });
+  // El certificado del hosting es del proveedor (*.web-hosting.com), no del dominio:
+  // se valida la cadena completa y se comprueba contra ese nombre en vez de apagar la verificación.
+  await c.access({
+    host: cp.FTP_HOST, user: cp.FTP_USER, password: cp.FTP_PASS, port: Number(cp.FTP_PORT) || 21, secure: true,
+    secureOptions: { checkServerIdentity: (_h, cert) => tls.checkServerIdentity("ftp.web-hosting.com", cert) },
+  });
   if (accion === "bajar") {
     const dir = `respaldos/sitio/${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
     await mkdir(dir, { recursive: true });
