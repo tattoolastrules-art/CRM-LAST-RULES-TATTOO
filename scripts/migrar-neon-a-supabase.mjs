@@ -20,7 +20,8 @@ const sb = async (ruta, init = {}) => {
 };
 const leerKv = async (key) => (await sb(`kv?key=eq.${encodeURIComponent(key)}&select=value`))[0]?.value;
 const ponerKv = (key, value) => COPIAR && sb("kv", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
-const porId = (a = [], b = []) => { const m = new Map(); for (const x of [...a, ...b]) if (x && x.id != null) m.set(String(x.id), { ...(m.get(String(x.id)) || {}), ...x }); return [...m.values()]; };
+const clave = (x) => String(x.id ?? x.endpoint ?? JSON.stringify(x));
+const porId = (a = [], b = []) => { const m = new Map(); for (const x of [...a, ...b]) if (x && typeof x === "object") m.set(clave(x), { ...(m.get(clave(x)) || {}), ...x }); return [...m.values()]; };
 
 const sql = neon(process.env.DATABASE_URL);
 const filas = await sql`SELECT key, value FROM app_data`;

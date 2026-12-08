@@ -39,8 +39,30 @@ async function resizeImage(file: File, maxDim = 1600, quality = 0.82): Promise<B
 
 type AdjuntoT = { tipo: "imagen" | "video" | "audio" | "documento" | "sticker" | "enlace"; url: string; nombre?: string };
 
-// Muestra el adjunto de un mensaje: foto, sticker, video, nota de voz, PDF/archivo o enlace.
+// Botón para descargar un archivo del chat (solo los que guarda el CRM: /api/media/…).
+function Descargar({ url }: { url?: string }) {
+  if (!url || !url.startsWith("/api/media/")) return null;
+  return (
+    <a href={url + (url.includes("?") ? "&" : "?") + "d=1"} download
+      className="mb-1 mr-2 inline-flex items-center gap-1 rounded bg-black/25 px-2 py-0.5 text-[11px] text-[#53bdeb] hover:underline">
+      ⬇ Descargar
+    </a>
+  );
+}
+
+// Muestra el adjunto de un mensaje (con su botón de descarga).
 function Adjunto({ adj }: { adj?: AdjuntoT }) {
+  if (!adj?.url) return null;
+  return (
+    <>
+      <AdjuntoVista adj={adj} />
+      {adj.tipo !== "enlace" && <Descargar url={adj.url} />}
+    </>
+  );
+}
+
+// Foto, sticker, video, nota de voz, PDF/archivo o enlace.
+function AdjuntoVista({ adj }: { adj?: AdjuntoT }) {
   const [falla, setFalla] = useState(false);
   if (!adj?.url) return null;
   const abrir = () => window.open(adj.url, "_blank", "noopener");
@@ -654,6 +676,7 @@ export default function OmniInbox() {
                       onClick={() => window.open((m as Message & { img?: string }).img, "_blank")}
                     />
                   )}
+                  <Descargar url={(m as Message & { img?: string }).img} />
                   <Adjunto adj={(m as Message & { adj?: AdjuntoT }).adj} />
                   <TextoConEnlaces texto={m.text} />
                   <span className="ml-2 align-bottom text-[9px] text-white/40">

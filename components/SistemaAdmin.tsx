@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Power, ShieldCheck, Sparkles } from "lucide-react";
+import { Power, ShieldCheck, Sparkles, HardDriveUpload } from "lucide-react";
 
 const MODULOS = [
   { id: "flujos", label: "Flujos", desc: "Constructor de conversaciones" },
@@ -23,6 +23,76 @@ const IDEAS = [
   "Panel de métricas de Ana: cuántas conversaciones cierra sola por semana.",
   "Encuesta post-sesión automática y reseñas de Google con un clic.",
 ];
+
+type EstadoDrive = { conectado: boolean; cuenta: string; ultimoJson: string; ultimoArchivos: string; archivos: number; ultimoError: string; carpeta: string };
+const fechaCorta = (iso: string) => (iso ? new Date(iso).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" }) : "nunca");
+
+// Copias de seguridad en Google Drive: completo cada semana + archivos de los chats cada día.
+function RespaldoDrive() {
+  const [e, setE] = useState<EstadoDrive | null>(null);
+  const [trabajando, setTrabajando] = useState(false);
+  const [msg, setMsg] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const q = new URLSearchParams(window.location.search).get("drive");
+    return q === "ok" ? "✅ Drive conectado. Ya puedes respaldar." : q ? "⚠️ No se pudo conectar Drive. Inténtalo de nuevo." : "";
+  });
+
+  useEffect(() => {
+    fetch("/api/respaldo").then((r) => (r.ok ? r.json() : null)).then(setE).catch(() => {});
+  }, []);
+
+  async function ahora() {
+    setTrabajando(true);
+    setMsg("Respaldando… (la primera vez puede tardar unos minutos)");
+    try {
+      const r = await fetch("/api/respaldo", { method: "POST" });
+      const j = await r.json();
+      if (j.estado) setE(j.estado);
+      setMsg(j.ok ? `✅ Listo: respaldo completo${j.archivos ? ` + ${j.archivos} archivos` : ""}.` : "⚠️ " + (j.error || "Falló el respaldo"));
+    } catch {
+      setMsg("⚠️ Se cortó la conexión. El respaldo automático sigue mañana.");
+    } finally {
+      setTrabajando(false);
+    }
+  }
+
+  if (!e) return null;
+  return (
+    <div className="glass mb-6 rounded-xl p-4">
+      <div className="mb-2 flex items-center gap-2">
+        <HardDriveUpload size={16} className="text-gold" />
+        <div className="text-sm font-semibold text-bone">Copias de seguridad en Google Drive</div>
+      </div>
+      {!e.conectado ? (
+        <div className="text-[12px] text-bone-dim">
+          Todavía no hay una cuenta de Drive conectada. El CRM solo podrá ver los archivos que él mismo cree.
+          <div className="mt-3">
+            <a href="/api/respaldo/conectar" className="rounded-lg bg-gold px-3 py-1.5 text-[12px] font-semibold text-navy">Conectar Google Drive</a>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1 text-[12px] text-bone-dim">
+          <div>
+            Cuenta: <span className="text-bone">{e.cuenta || "conectada"}</span>
+            {e.carpeta && <> · <a href={e.carpeta} target="_blank" rel="noopener noreferrer" className="text-gold underline">Abrir carpeta</a></>}
+          </div>
+          <div>
+            Último respaldo completo: <span className="text-bone">{fechaCorta(e.ultimoJson)}</span> · Archivos de chats copiados: <span className="text-bone">{e.archivos}</span>
+          </div>
+          <div className="text-[11px]">Automático: completo cada semana y archivos nuevos cada día.</div>
+          {e.ultimoError && <div className="text-[11px] text-red-400">Último error: {e.ultimoError}</div>}
+          <div className="flex gap-2 pt-2">
+            <button onClick={ahora} disabled={trabajando} className="rounded-lg bg-gold px-3 py-1.5 text-[12px] font-semibold text-navy disabled:opacity-50">
+              {trabajando ? "Respaldando…" : "Respaldar ahora"}
+            </button>
+            <a href="/api/respaldo/conectar" className="rounded-lg border border-line px-3 py-1.5 text-[12px] text-bone-dim">Cambiar cuenta</a>
+          </div>
+        </div>
+      )}
+      {msg && <div className="mt-2 text-[12px] text-bone">{msg}</div>}
+    </div>
+  );
+}
 
 export default function SistemaAdmin() {
   const [mods, setMods] = useState<Record<string, boolean> | null>(null);
@@ -54,6 +124,8 @@ export default function SistemaAdmin() {
           <div className="text-[11px] text-bone-dim">Enciende o apaga módulos del OS. Los cambios aplican para todos los usuarios al recargar.</div>
         </div>
       </div>
+
+      <RespaldoDrive />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {MODULOS.map((m) => {

@@ -9,6 +9,12 @@ const SECRET_FILE = path.join(process.cwd(), "data", ".authsecret");
 
 async function secret(): Promise<string> {
   if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  // En Vercel no hay disco permanente: si cada servidor inventaba su propio secreto,
+  // una sesión abierta en uno no valía en otro (la gente "no podía entrar" o la
+  // sacaba sola). Se deriva uno ESTABLE de la llave secreta de Supabase.
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return crypto.createHash("sha256").update("lr_session:" + process.env.SUPABASE_SERVICE_ROLE_KEY).digest("hex");
+  }
   try {
     return (await fs.readFile(SECRET_FILE, "utf8")).trim();
   } catch {

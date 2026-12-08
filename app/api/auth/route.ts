@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { findByEmail, setPassword } from "@/lib/users";
+import { findByEmail, setPassword, getUsers } from "@/lib/users";
 import { verifyPassword, signSession, verifySession } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -28,8 +28,12 @@ export async function POST(req: Request) {
 
   // Primer acceso del admin: fija su contraseña si aún no tiene.
   if (b.action === "setup-admin") {
+    // Solo mientras NINGÚN admin tenga contraseña (primer arranque). Después, un
+    // admin con sesión le pone la clave a los demás desde Equipo: así nadie puede
+    // "reclamar" una cuenta de admin vacía con solo saber el correo.
     const u = await findByEmail(b.email);
-    if (!u || u.role !== "admin" || u.passHash) {
+    const yaHayAdmin = (await getUsers()).some((x) => x.role === "admin" && x.passHash);
+    if (!u || u.role !== "admin" || u.passHash || yaHayAdmin) {
       return NextResponse.json({ error: "No disponible" }, { status: 400 });
     }
     if (!b.password || b.password.length < 6) {

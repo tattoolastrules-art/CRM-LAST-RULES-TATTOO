@@ -12,6 +12,8 @@ import { loadJSON, saveJSON } from "@/lib/store";
 const OWN_IDS = new Set(["797899886739979", "17841466188660965"]);
 import { getSettings, saveSettings } from "@/lib/settings";
 import { addConvoMsg, getConvo, type Adjunto } from "@/lib/convos";
+import { archivarWa, archivarUrl } from "@/lib/archivo";
+import { after } from "next/server";
 import { pushAll } from "@/lib/push";
 import { notifyStudio } from "@/lib/notify";
 
@@ -455,6 +457,11 @@ async function procesarLead(lead: Lead): Promise<void> {
         // grande) queda como adjunto que se pide a Meta al abrirlo
         await addConvoMsg(String(lead.contacto), String(lead.nombre || ""), "coleccionista", String(lead.idea || ""), imgUrl, "whatsapp", imgUrl ? undefined : lead.adj);
 
+        // Copia permanente del archivo (Meta lo borra a los ~30 días). Corre después
+        // de responder, para no demorar a Ana.
+        const waMediaId = !imgUrl ? (lead.adj as Adjunto | undefined)?.url?.match(/^\/api\/media\/wa\/(\d+)/)?.[1] : undefined;
+        if (waMediaId) after(() => archivarWa(waMediaId).then(() => undefined, () => undefined));
+
         // Notificación push al equipo (en los dispositivos con avisos activados)
         if (lead.waType !== "reaction") {
           await pushAll("💬 " + String(lead.nombre || "WhatsApp"), String(lead.idea || "Nuevo mensaje"), "/os").catch(() => {});
@@ -526,7 +533,10 @@ async function procesarLead(lead: Lead): Promise<void> {
         const nombre = (await fetchMetaName(String(lead.contacto)).catch(() => "")) || String(lead.nombre || "");
         lead.nombre = nombre;
         await upsertLeadByContact(lead);
-        const imgUrl = typeof lead.metaImg === "string" && lead.metaImg.startsWith("http") ? lead.metaImg : undefined;
+        // Los enlaces de archivos de Instagram/Messenger caducan: se copian al archivo permanente
+        const imgUrl = typeof lead.metaImg === "string" && lead.metaImg.startsWith("http") ? await archivarUrl(lead.metaImg) : undefined;
+        const adjDm = lead.adj as Adjunto | undefined;
+        if (adjDm && adjDm.tipo !== "enlace") lead.adj = { ...adjDm, url: await archivarUrl(adjDm.url) };
         const esNuevoDm = !(await getConvo(String(lead.contacto)).catch(() => undefined));
         await addConvoMsg(String(lead.contacto), nombre, "coleccionista", String(lead.idea || ""), imgUrl, canal, lead.adj);
         if (lead.waType !== "reaction") {
@@ -544,7 +554,7 @@ async function procesarLead(lead: Lead): Promise<void> {
             else if (type === "reaction") reply = null; // a una reacción no se responde
             else if (cfg.modoManual) reply = esNuevoDm ? ibCfg.waWelcome : null; // solo el saludo
             else if (type === "image" && imgUrl) {
-              const media = await fetchUrlBase64(imgUrl);
+              const media = await fetchUrlBase64(String(lead.metaImg));
               reply = media && media.mime.startsWith("image/")
                 ? (await anovaVision(media.b64, media.mime, String(lead.texto || ""), nombre)) || typeReply("image")
                 : typeReply("image");
