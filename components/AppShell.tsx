@@ -58,8 +58,8 @@ const THEME_META: Record<Theme, { Icon: typeof Monitor; label: string }> = {
 };
 type AuthUser = { email: string; role: string; name: string; owner?: boolean } | null;
 
-// Cuántas veces vio esta persona la bienvenida y las novedades de la versión actual
-type Vistas = { v: string; arranque: number; novedades: number };
+// Cuántas veces vio esta persona la presentación de novedades de la versión actual
+type Vistas = { v: string; novedades: number };
 function vistas(email: string): Vistas {
   try {
     const x = JSON.parse(localStorage.getItem(`lr_vistas_${email}`) || "null") as Vistas | null;
@@ -67,9 +67,9 @@ function vistas(email: string): Vistas {
   } catch { /* dato dañado: se empieza de cero */ }
   // quien ya vio las novedades 2.0 con el sistema anterior cuenta como 1 vez
   const yaVio = localStorage.getItem(`lr_version_${email}`) === VERSION ? 1 : 0;
-  return { v: VERSION, arranque: yaVio, novedades: yaVio };
+  return { v: VERSION, novedades: yaVio };
 }
-function sumarVista(email: string, que: "arranque" | "novedades") {
+function sumarVista(email: string, que: "novedades") {
   const x = vistas(email);
   x[que] += 1;
   localStorage.setItem(`lr_vistas_${email}`, JSON.stringify(x));
@@ -135,15 +135,14 @@ export default function AppShell() {
     }
   }, []);
 
-  // Bienvenida con voz y presentación de la versión: cada persona las ve solo las
-  // 2 primeras veces que entra en esta versión; con una versión nueva vuelven a salir.
+  // La bienvenida con voz sale SIEMPRE al iniciar sesión. La presentación de la
+  // versión (novedades) solo las 2 primeras veces; con una versión nueva vuelve a salir.
   const emailUsuario = user?.email;
   const [decidido, setDecidido] = useState(false);
   useEffect(() => {
     if (!emailUsuario) return;
-    const v = vistas(emailUsuario);
-    if (!sessionStorage.getItem("lr_boot") && v.arranque < 2) setBooting(true);
-    if (v.novedades < 2) setNovedades(true);
+    if (!sessionStorage.getItem("lr_boot")) setBooting(true);
+    if (vistas(emailUsuario).novedades < 2) setNovedades(true);
     setDecidido(true);
   }, [emailUsuario]);
 
@@ -231,7 +230,7 @@ export default function AppShell() {
   if (!user) return <Login onLogin={setUser} />;
   if (!decidido) return <div className="h-screen w-screen bg-navy" />;
   if (!booting && novedades) return <Novedades onDone={() => { sumarVista(user.email, "novedades"); setNovedades(false); }} />;
-  if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); sumarVista(user.email, "arranque"); setBooting(false); }} />;
+  if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); setBooting(false); }} />;
 
   const isAdmin = user.role === "admin";
   const base = ITEMS.filter((it) => {
