@@ -3,6 +3,7 @@ import { verifySession } from "@/lib/auth";
 import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts } from "@/lib/convos";
 import { sendWhatsAppText, sendWhatsAppImage, uploadWhatsAppMedia, waConfigured, sendWhatsAppTemplate } from "@/lib/whatsapp";
 import { sendMetaDM } from "@/lib/meta-send";
+import { plantillaWa, paramsPlantilla, textoPlantilla } from "@/lib/plantillas-wa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,21 +73,13 @@ export async function POST(req: Request) {
         return Response.json({ error: "las plantillas solo existen en WhatsApp" }, { status: 400 });
       }
       const nombre = (convo?.nombre || "").split(" ")[0] || "🖤";
+      const p = plantillaWa(String(b.template));
+      if (!p) return Response.json({ error: "plantilla desconocida" }, { status: 400 });
       const texto = String(b.texto || "").replace(/\s+/g, " ").trim();
-      let params: string[];
-      let textoChat: string;
-      if (b.template === "lr_seguimiento") {
-        if (!texto) return Response.json({ error: "escribe el mensaje" }, { status: 400 });
-        params = [nombre, texto.slice(0, 400)];
-        textoChat = `¡Hola ${nombre}! Te escribo de Last Rules Tattoo 🖤 ${texto} Cualquier duda me escribes por aquí.`;
-      } else if (b.template === "lr_confirmacion_cita") {
-        if (!texto) return Response.json({ error: "escribe la fecha de la cita" }, { status: 400 });
-        params = [nombre, texto.slice(0, 200)];
-        textoChat = `¡Hola ${nombre}! Te escribo de Last Rules Tattoo 🖤 Tienes tu cita ${texto}. Llega con buena comida, bien hidratado(a) y ropa cómoda. ¿Nos confirmas que asistes?`;
-      } else {
-        return Response.json({ error: "plantilla desconocida" }, { status: 400 });
-      }
-      await sendWhatsAppTemplate(String(b.contacto), String(b.template), params);
+      if (p.campo && !texto) return Response.json({ error: `escribe: ${p.campo.etiqueta.toLowerCase()}` }, { status: 400 });
+      const params = paramsPlantilla(p, nombre, texto);
+      const textoChat = textoPlantilla(p, nombre, params[1] || "");
+      await sendWhatsAppTemplate(String(b.contacto), p.nombre, params);
       const c = await addConvoMsg(String(b.contacto), "", "equipo", textoChat);
       return Response.json(unChat(c));
     } catch (e) {

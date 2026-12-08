@@ -14,6 +14,18 @@ import {
   MessageCircleMore,
 } from "lucide-react";
 import type { Conversation, Channel, Message } from "@/lib/types";
+import { PLANTILLAS_WA, plantillaWa, textoPlantilla } from "@/lib/plantillas-wa";
+
+type EstadoTpl = { status: string; motivo?: string };
+const ESTADO_TPL: Record<string, [string, string]> = {
+  APPROVED: ["Aprobada", "text-[#00a884]"],
+  PENDING: ["En revisión", "text-[#f5a623]"],
+  IN_APPEAL: ["En revisión", "text-[#f5a623]"],
+  REJECTED: ["Rechazada", "text-[#ef6a6a]"],
+  PAUSED: ["Pausada", "text-[#ef6a6a]"],
+  DISABLED: ["Desactivada", "text-[#ef6a6a]"],
+  NO_CREADA: ["Sin enviar a Meta", "text-[#8696a0]"],
+};
 
 type Item = Conversation & { real?: boolean };
 const EMOJIS = ["🖤", "🤍", "✨", "👑", "😊", "🙌", "🔥", "🙏"];
@@ -183,8 +195,11 @@ export default function OmniInbox() {
   const [sending, setSending] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
-  const [tplKind, setTplKind] = useState<"lr_seguimiento" | "lr_confirmacion_cita">("lr_seguimiento");
-  const [tplText, setTplText] = useState("¿Cómo vas con tu tatuaje? ¿Todo bien con la cicatrización?");
+  const [tplKind, setTplKind] = useState("lr_seguimiento");
+  const [tplText, setTplText] = useState("");
+  const [tplEstados, setTplEstados] = useState<Record<string, EstadoTpl>>({});
+  const [tplAdmin, setTplAdmin] = useState(false);
+  const [tplAviso, setTplAviso] = useState("");
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [showComments, setShowComments] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -328,8 +343,41 @@ export default function OmniInbox() {
       .finally(() => setCBusy(""));
   }
 
+  function cargarPlantillas() {
+    fetch("/api/plantillas")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.plantillas) return;
+        setTplAdmin(!!d.admin);
+        setTplEstados(Object.fromEntries(d.plantillas.map((p: EstadoTpl & { nombre: string }) => [p.nombre, p])));
+        if (d.error) setTplAviso("No se pudo leer el estado en Meta: " + d.error);
+      })
+      .catch(() => {});
+  }
+
+  function enviarPlantillasAMeta() {
+    if (!confirm("¿Mandar a revisión de Meta las plantillas que faltan? Meta las aprueba en minutos u horas.")) return;
+    setTplAviso("Enviando a Meta…");
+    fetch("/api/plantillas", { method: "POST" })
+      .then((r) => r.json())
+      .then((d) => {
+        const res: { nombre: string; ok: boolean; detalle: string }[] = d.resultado || [];
+        const malas = res.filter((x) => !x.ok);
+        setTplAviso(
+          d.error ||
+            (res.length === 0
+              ? "Todas las plantillas ya estaban en Meta."
+              : `${res.length - malas.length} enviadas a revisión.` +
+                (malas.length ? " Con problema: " + malas.map((x) => `${x.nombre} (${x.detalle})`).join("; ") : "")),
+        );
+        cargarPlantillas();
+      })
+      .catch(() => setTplAviso("Error de conexión"));
+  }
+
   function sendTemplate() {
-    if (!selected?.real || !tplText.trim() || sending) return;
+    const tpl = plantillaWa(tplKind);
+    if (!selected?.real || !tpl || (tpl.campo && !tplText.trim()) || sending) return;
     const contacto = selected.id.slice(2);
     setSending(true);
     fetch("/api/convos", {
@@ -726,38 +774,75 @@ export default function OmniInbox() {
                 </p>
               ) : (
                 <>
-                  <div className="mb-2 flex gap-2">
-                    <button
-                      onClick={() => { setTplKind("lr_seguimiento"); setTplText("¿Cómo vas con tu tatuaje? ¿Todo bien con la cicatrización?"); }}
-                      className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === "lr_seguimiento" ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"}`}
-                    >
-                      Reabrir chat
-                    </button>
-                    <button
-                      onClick={() => { setTplKind("lr_confirmacion_cita"); setTplText("el viernes a las 3:00 p. m."); }}
-                      className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === "lr_confirmacion_cita" ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"}`}
-                    >
-                      Confirmar cita
-                    </button>
-                  </div>
-                  <input
-                    value={tplText}
-                    onChange={(e) => setTplText(e.target.value)}
-                    placeholder={tplKind === "lr_seguimiento" ? "El mensaje para el cliente…" : "La fecha y hora de la cita…"}
-                    className="mb-2 w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
-                  />
-                  <div className="mb-2 rounded-lg border border-[#2a3942] px-2.5 py-1.5 text-xs italic text-[#8696a0]">
-                    {tplKind === "lr_seguimiento"
-                      ? `¡Hola ${selected.contact.name.split(" ")[0]}! Te escribo de Last Rules Tattoo 🖤 ${tplText} Cualquier duda me escribes por aquí.`
-                      : `¡Hola ${selected.contact.name.split(" ")[0]}! Te escribo de Last Rules Tattoo 🖤 Tienes tu cita ${tplText}. Llega con buena comida, bien hidratado(a) y ropa cómoda. ¿Nos confirmas que asistes?`}
-                  </div>
-                  <button
-                    onClick={sendTemplate}
-                    disabled={sending || !tplText.trim()}
-                    className="rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-medium text-[#0b141a] disabled:opacity-40"
-                  >
-                    {sending ? "Enviando…" : "Enviar plantilla"}
-                  </button>
+                  {(() => {
+                    const tpl = plantillaWa(tplKind) || PLANTILLAS_WA[0];
+                    const est = tplEstados[tpl.nombre]?.status;
+                    const lista = est === "APPROVED";
+                    const grupos = [...new Set(PLANTILLAS_WA.map((p) => p.grupo))];
+                    const faltan = PLANTILLAS_WA.some((p) => (tplEstados[p.nombre]?.status || "NO_CREADA") === "NO_CREADA");
+                    return (
+                      <>
+                        {grupos.map((g) => (
+                          <div key={g} className="mb-1.5">
+                            <div className="mb-1 text-[10px] uppercase tracking-wider text-[#8696a0]">{g}</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {PLANTILLAS_WA.filter((p) => p.grupo === g).map((p) => {
+                                const st = tplEstados[p.nombre]?.status;
+                                return (
+                                  <button
+                                    key={p.nombre}
+                                    onClick={() => { setTplKind(p.nombre); setTplText(""); }}
+                                    className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === p.nombre ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"} ${st && st !== "APPROVED" ? "opacity-60" : ""}`}
+                                  >
+                                    {p.titulo}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="mb-2 mt-2 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[#8696a0]">{tpl.cuando}</span>
+                          {est && <span className={`shrink-0 ${(ESTADO_TPL[est] || [est, "text-[#8696a0]"])[1]}`}>● {(ESTADO_TPL[est] || [est])[0]}</span>}
+                        </div>
+                        {est === "REJECTED" && tplEstados[tpl.nombre]?.motivo && (
+                          <p className="mb-2 text-[11px] text-[#ef6a6a]">Meta la rechazó: {tplEstados[tpl.nombre]?.motivo}</p>
+                        )}
+                        {tpl.campo && (
+                          <input
+                            value={tplText}
+                            onChange={(e) => setTplText(e.target.value)}
+                            maxLength={tpl.campo.max}
+                            placeholder={`${tpl.campo.etiqueta} (ej.: ${tpl.campo.ejemplo})`}
+                            className="mb-2 w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+                          />
+                        )}
+                        <div className="mb-2 rounded-lg border border-[#2a3942] px-2.5 py-1.5 text-xs italic text-[#8696a0]">
+                          {textoPlantilla(tpl, selected.contact.name.split(" ")[0], tplText || (tpl.campo ? "…" : ""))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={sendTemplate}
+                            disabled={sending || (!!tpl.campo && !tplText.trim()) || (!!est && !lista)}
+                            title={est && !lista ? "Meta todavía no aprueba esta plantilla" : ""}
+                            className="rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-medium text-[#0b141a] disabled:opacity-40"
+                          >
+                            {sending ? "Enviando…" : "Enviar plantilla"}
+                          </button>
+                          {tplAdmin && faltan && (
+                            <button onClick={enviarPlantillasAMeta} className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs text-[#e9edef]">
+                              Mandar plantillas nuevas a Meta
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-2 text-[10px] leading-relaxed text-[#8696a0]">
+                          💲 Cada plantilla enviada tiene costo en Meta (se paga en Meta Business Suite). Responder dentro de
+                          las 24 h es gratis.
+                        </p>
+                        {tplAviso && <p className="mt-1 text-[11px] text-[#f5a623]">{tplAviso}</p>}
+                      </>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -778,7 +863,10 @@ export default function OmniInbox() {
               <Paperclip size={20} />
             </button>
             <button
-              onClick={() => setTplOpen((v) => !v)}
+              onClick={() => {
+                if (!tplOpen) cargarPlantillas();
+                setTplOpen((v) => !v);
+              }}
               title="Plantillas: mensajes aprobados para escribir con la ventana de 24h cerrada"
               className={`rounded-full p-1 transition hover:bg-white/5 ${tplOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}
             >

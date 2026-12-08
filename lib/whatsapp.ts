@@ -86,6 +86,61 @@ export async function sendWhatsAppTemplate(to: string, name: string, params: str
   return res.json();
 }
 
+// ── Plantillas en Meta (WhatsApp Manager) ─────────────────────────────
+// La cuenta de WhatsApp Business (WABA) sale de WHATSAPP_WABA_ID o, si no está,
+// de los permisos del mismo token (debug_token → whatsapp_business_management).
+let wabaCache = "";
+export async function wabaId(): Promise<string> {
+  if (process.env.WHATSAPP_WABA_ID) return process.env.WHATSAPP_WABA_ID;
+  if (wabaCache) return wabaCache;
+  const token = process.env.WHATSAPP_TOKEN;
+  if (!token) throw new Error("Falta WHATSAPP_TOKEN");
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/debug_token?input_token=${encodeURIComponent(token)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  const d = await res.json();
+  const scopes: { scope: string; target_ids?: string[] }[] = d?.data?.granular_scopes || [];
+  const id =
+    scopes.find((s) => s.scope === "whatsapp_business_management")?.target_ids?.[0] ||
+    scopes.find((s) => s.scope === "whatsapp_business_messaging")?.target_ids?.[0];
+  if (!id) throw new Error("No se encontró la cuenta de WhatsApp Business (pon WHATSAPP_WABA_ID en Vercel)");
+  wabaCache = id;
+  return id;
+}
+
+export type EstadoPlantillaMeta = { name: string; status: string; category: string; language: string; rejected_reason?: string };
+
+export async function listarPlantillasMeta(): Promise<EstadoPlantillaMeta[]> {
+  const token = process.env.WHATSAPP_TOKEN;
+  if (!token) throw new Error("Falta WHATSAPP_TOKEN");
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/${await wabaId()}/message_templates?fields=name,status,category,language,rejected_reason&limit=200`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+  );
+  if (!res.ok) throw new Error("Plantillas " + res.status + ": " + (await res.text()));
+  return (await res.json()).data || [];
+}
+
+// Manda una plantilla a revisión de Meta (idioma es). Los ejemplos son obligatorios.
+export async function crearPlantillaMeta(p: { nombre: string; categoria: string; cuerpo: string; ejemplos: string[] }) {
+  const token = process.env.WHATSAPP_TOKEN;
+  if (!token) throw new Error("Falta WHATSAPP_TOKEN");
+  const res = await fetch(`https://graph.facebook.com/v21.0/${await wabaId()}/message_templates`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: p.nombre,
+      language: "es",
+      category: p.categoria,
+      components: [{ type: "BODY", text: p.cuerpo, example: { body_text: [p.ejemplos] } }],
+    }),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d?.error?.error_user_msg || d?.error?.message || "Meta " + res.status);
+  return d as { id: string; status: string; category: string };
+}
+
 // Envía un mensaje con BOTONES interactivos (máx 3, títulos de máx 20 caracteres).
 // Es el equivalente en WhatsApp de las preguntas listas de Instagram/Messenger:
 // el cliente toca un botón y la respuesta llega al webhook como button_reply.
