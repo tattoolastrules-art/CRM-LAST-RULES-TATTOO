@@ -1,39 +1,39 @@
 {
   "version": "2.0",
-  "saludos": {
-    "alejandro": "Bienvenido, Alejandro. Iniciando Last Rules OS.",
-    "chato": "Bienvenido, Chato. Iniciando Last Rules OS.",
-    "jose": "Bienvenido, José. Iniciando Last Rules OS.",
-    "fabian": "Bienvenido, Fabián. Iniciando Last Rules OS.",
-    "juan": "Bienvenido, Juan. Iniciando Last Rules OS.",
-    "general": "Bienvenido. Iniciando Last Rules OS."
+  "arranque": {
+    "saludos": {
+      "alejandro": "Bienvenido, Alejandro.",
+      "chato": "Bienvenido, Chato.",
+      "general": "Bienvenido."
+    },
+    "intro": "Iniciando Last Rules O-Ese, dos punto cero.",
+    "pasos": [
+      { "texto": "Sistema de mensajes: activo", "voz": "Sistema de mensajes, activo." },
+      { "texto": "Ana, asesora comercial: en línea", "voz": "Ana, asesora comercial, en línea." },
+      { "texto": "NOVA, inteligencia del sistema: operativa", "voz": "NOVA, inteligencia del sistema, operativa." },
+      { "texto": "CRM y reservas: sincronizados", "voz": "CRM y reservas, sincronizados." },
+      { "texto": "Agenda de los tatuadores: cargada", "voz": "Agenda de los tatuadores, cargada." },
+      { "texto": "Sitio web: en vivo", "voz": "Sitio web, en vivo." }
+    ],
+    "final": "Todos los sistemas arriba. Sistema Telaraña, activo. Todo funcionando. Bienvenido al Templo."
   },
-  "pasos": [
-    "Sistema de mensajes: activo.",
-    "Ana, asesora comercial: en línea.",
-    "NOVA, inteligencia del sistema: operativa.",
-    "CRM y reservas: sincronizados.",
-    "Agenda de los tatuadores: cargada.",
-    "Sitio web: en vivo."
-  ],
-  "final": "Todos los sistemas arriba. Sistema Telaraña: activo. Todo funcionando. Bienvenido al Templo.",
   "novedades": {
-    "intro": "Atención, equipo. Llegó Last Rules OS versión dos punto cero. Esto es lo nuevo.",
+    "intro": "Atención, equipo. Llegó Last Rules O-Ese, dos punto cero. Esto es lo nuevo.",
     "items": [
       {
         "titulo": "Nueva base de datos",
         "detalle": "Más rápida, más estable y sin cortes.",
-        "voz": "Estrenamos base de datos: más rápida, más estable y sin cortes."
+        "voz": "Estrenamos base de datos: más rápida, más estable, y sin cortes."
       },
       {
         "titulo": "Fotos, videos, audios y PDF en el chat",
         "detalle": "Se ven dentro del chat, quedan guardados para siempre y se pueden descargar.",
-        "voz": "Ahora las fotos, videos, notas de voz y documentos se ven dentro del chat, quedan guardados para siempre, y los puedes descargar con un toque."
+        "voz": "Ahora las fotos, los videos, las notas de voz y los documentos se ven dentro del chat, quedan guardados para siempre, y los descargas con un toque."
       },
       {
         "titulo": "Copias de seguridad en Google Drive",
-        "detalle": "Cada semana, automáticas. La información del estudio no se pierde.",
-        "voz": "Copias de seguridad automáticas en Google Drive. La información del estudio está protegida."
+        "detalle": "Automáticas. La información del estudio no se pierde.",
+        "voz": "Copias de seguridad automáticas en Google Drive: la información del estudio está protegida."
       },
       {
         "titulo": "Sesión estable",
@@ -48,9 +48,9 @@
       {
         "titulo": "Nueva voz del sistema",
         "detalle": "La que estás escuchando.",
-        "voz": "Y una voz nueva para el sistema. Sí, la que estás escuchando."
+        "voz": "Y una voz nueva para el sistema. Sí... la que estás escuchando."
       }
     ],
-    "cierre": "Last Rules OS dos punto cero. Hecho por PRODY-G STUDIOS. A tatuar."
+    "cierre": "Last Rules O-Ese, dos punto cero. Hecho por PRODY-G STUDIOS. ¡A tatuar!"
   }
 }

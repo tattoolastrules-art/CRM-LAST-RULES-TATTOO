@@ -8,9 +8,9 @@ import { Power, Check } from "lucide-react";
 import { Logo } from "./Logo";
 
 import guion from "@/lib/voz-guion.json";
-import { iniciarMusica, decir, claveSaludo } from "@/lib/voz";
+import { iniciarMusica, narrar, guionArranque, callar } from "@/lib/voz";
 
-const PASOS = guion.pasos.map((p) => p.replace(/.$/, ""));
+const PASOS = guion.arranque.pasos.map((p) => p.texto);
 
 export default function BootSequence({ userName, onDone }: { userName: string; onDone: () => void }) {
   const [fase, setFase] = useState<"off" | "corriendo" | "final">("off");
@@ -34,13 +34,11 @@ export default function BootSequence({ userName, onDone }: { userName: string; o
   // precarga las voces (algunos navegadores las cargan async); al salir, silencia la música
   useEffect(() => {
     try { window.speechSynthesis?.getVoices?.(); } catch {}
-    // precarga los audios de la voz para que no haya pausas entre frases
-    for (const c of [claveSaludo(userName), ...PASOS.map((_, i) => `paso-${i + 1}`), "final"]) {
-      const l = document.createElement("link");
-      l.rel = "prefetch"; l.href = `/voz/${c}.mp3`; l.as = "audio";
-      document.head.appendChild(l);
-    }
-    return () => musica.current?.detener(0);
+    // precarga la narración para que arranque sin espera
+    const l = document.createElement("link");
+    l.rel = "prefetch"; l.href = `/voz/${guionArranque(userName).clave}.mp3`; l.as = "audio";
+    document.head.appendChild(l);
+    return () => { callar(); musica.current?.detener(0); };
   }, [userName]);
 
   async function encender() {
@@ -49,16 +47,14 @@ export default function BootSequence({ userName, onDone }: { userName: string; o
     // debe arrancar dentro del clic: los navegadores bloquean audio sin interacción
     musica.current = iniciarMusica();
     setFase("corriendo");
-    const m = musica.current;
-    const clave = claveSaludo(userName);
-    const saludos = guion.saludos as Record<string, string>;
-    await decir(clave, saludos[clave.replace("saludo-", "")] || saludos.general, m);
-    for (let i = 0; i < PASOS.length; i++) {
-      setHechos(i + 1);
-      await decir(`paso-${i + 1}`, guion.pasos[i], m);
-    }
+    const g = guionArranque(userName);
+    // una sola narración fluida; cada sistema se marca justo cuando la voz lo nombra
+    await narrar(g.clave, g.segmentos, (i) => {
+      if (i >= 1 && i <= PASOS.length) setHechos(i);
+      if (i === PASOS.length + 1) setFase("final");
+    }, musica.current);
+    setHechos(PASOS.length);
     setFase("final");
-    await decir("final", guion.final, m);
     musica.current?.detener(1300);
     setTimeout(onDone, 1400);
   }

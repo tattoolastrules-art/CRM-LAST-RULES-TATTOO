@@ -117,9 +117,13 @@ export default function AppShell() {
       setPushOn(true);
     }
     if (!sessionStorage.getItem("lr_boot")) setBooting(true);
-    // presentación de la versión nueva: una sola vez por dispositivo y versión
-    if (localStorage.getItem("lr_version") !== VERSION) setNovedades(true);
   }, []);
+
+  // presentación de la versión nueva: obligatoria, una vez por usuario y versión
+  const emailUsuario = user?.email;
+  useEffect(() => {
+    if (emailUsuario && localStorage.getItem(`lr_version_${emailUsuario}`) !== VERSION) setNovedades(true);
+  }, [emailUsuario]);
 
   // Notificaciones de ESTE dispositivo (cada quien las activa donde quiera)
   async function togglePush() {
@@ -203,7 +207,7 @@ export default function AppShell() {
 
   if (loading) return <div className="flex h-screen w-screen items-center justify-center bg-navy text-bone-dim">…</div>;
   if (!user) return <Login onLogin={setUser} />;
-  if (!booting && novedades) return <Novedades onDone={() => { localStorage.setItem("lr_version", VERSION); setNovedades(false); }} />;
+  if (!booting && novedades) return <Novedades onDone={() => { localStorage.setItem(`lr_version_${user.email}`, VERSION); setNovedades(false); }} />;
   if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); setBooting(false); }} />;
 
   const isAdmin = user.role === "admin";

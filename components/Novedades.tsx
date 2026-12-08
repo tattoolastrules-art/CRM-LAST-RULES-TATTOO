@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Database, Images, HardDriveUpload, ShieldCheck, MessageCircle, Mic, Sparkles, ArrowRight } from "lucide-react";
 import guion from "@/lib/voz-guion.json";
-import { iniciarMusica, decir, type Mezcla } from "@/lib/voz";
+import { iniciarMusica, narrar, guionNovedades, callar, type Mezcla } from "@/lib/voz";
 import { Logo } from "./Logo";
 
 export const VERSION = guion.version;
@@ -22,18 +22,16 @@ export default function Novedades({ onDone }: { onDone: () => void }) {
   const items = guion.novedades.items;
 
   useEffect(() => {
-    for (const c of ["nov-intro", ...items.map((_, i) => `nov-${i + 1}`), "nov-cierre"]) {
-      const l = document.createElement("link");
-      l.rel = "prefetch"; l.href = `/voz/${c}.mp3`; l.as = "audio";
-      document.head.appendChild(l);
-    }
-    return () => { cancelado.current = true; musica.current?.detener(0); window.speechSynthesis?.cancel?.(); };
-  }, [items]);
+    const l = document.createElement("link");
+    l.rel = "prefetch"; l.href = "/voz/novedades.mp3"; l.as = "audio";
+    document.head.appendChild(l);
+    return () => { cancelado.current = true; callar(); musica.current?.detener(0); };
+  }, []);
 
   function cerrar() {
     cancelado.current = true;
+    callar();
     musica.current?.detener(600);
-    window.speechSynthesis?.cancel?.();
     onDone();
   }
 
@@ -41,19 +39,18 @@ export default function Novedades({ onDone }: { onDone: () => void }) {
     if (corriendo.current) return;
     corriendo.current = true;
     musica.current = iniciarMusica(); // dentro del clic: si no, el navegador bloquea el audio
-    const m = musica.current;
     setFase("lista");
-    await decir("nov-intro", guion.novedades.intro, m);
-    for (let i = 0; i < items.length; i++) {
+    const g = guionNovedades();
+    // una sola narración fluida; cada tarjeta entra cuando la voz la nombra
+    await narrar(g.clave, g.segmentos, (i) => {
       if (cancelado.current) return;
-      setVisibles(i + 1);
-      setActivo(i);
-      await decir(`nov-${i + 1}`, items[i].voz, m);
-    }
+      if (i >= 1 && i <= items.length) { setVisibles(i); setActivo(i - 1); }
+      if (i === items.length + 1) { setActivo(-1); setFase("fin"); }
+    }, musica.current);
     if (cancelado.current) return;
+    setVisibles(items.length);
     setActivo(-1);
     setFase("fin");
-    await decir("nov-cierre", guion.novedades.cierre, m);
     musica.current?.detener(2500);
   }
 
@@ -94,7 +91,6 @@ export default function Novedades({ onDone }: { onDone: () => void }) {
           <button onClick={empezar} className="nov-in group mt-10 flex items-center gap-2 rounded-full bg-gold px-7 py-3 text-sm font-semibold text-navy shadow-[0_0_50px_-8px_rgba(197,160,89,.8)] transition hover:scale-105" style={{ animationDelay: ".7s" }}>
             Ver las novedades <ArrowRight size={16} className="transition group-hover:translate-x-1" />
           </button>
-          <button onClick={cerrar} className="nov-in mt-6 text-[11px] text-bone-dim/60 hover:underline" style={{ animationDelay: ".9s" }}>ahora no</button>
         </div>
       ) : (
         <div className="relative z-10 w-full max-w-lg">
@@ -138,9 +134,7 @@ export default function Novedades({ onDone }: { onDone: () => void }) {
               </button>
             </div>
           ) : (
-            <div className="mt-8 text-center">
-              <button onClick={cerrar} className="text-[11px] text-bone-dim/60 hover:underline">saltar</button>
-            </div>
+            <div className="mt-8 text-center text-[11px] text-bone-dim/60">Escucha las novedades para entrar 🔊</div>
           )}
         </div>
       )}
