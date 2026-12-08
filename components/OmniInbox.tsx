@@ -136,6 +136,7 @@ function mapReal(list: Array<Record<string, unknown>>): Item[] {
     idea: "",
     unread: !!c.unread,
     lastAt: c.lastAt as string,
+    fuente: (c.fuente as string) || undefined,
     messages: ((c.messages as Array<Record<string, string>>) || []).map((m) => ({
       id: m.id,
       at: m.at,
@@ -672,6 +673,14 @@ export default function OmniInbox() {
           <div className="flex-1">
             <div className="text-sm font-medium text-[#e9edef]">
               {selected.contact.name}
+              {selected.fuente && (
+                <span
+                  title={"De dónde llegó este chat: " + selected.fuente}
+                  className="ml-2 inline-block max-w-[60%] truncate rounded-full bg-[#C5A059]/15 px-2 py-0.5 align-middle text-[10px] font-normal text-[#C5A059]"
+                >
+                  📍 {selected.fuente.replace(/ · https?:\/\/\S+/, "")}
+                </span>
+              )}
             </div>
             <div
               className="flex items-center gap-1 text-[11px]"

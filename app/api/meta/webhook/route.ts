@@ -100,6 +100,8 @@ interface WaMessage {
   location?: { latitude?: number; longitude?: number; name?: string };
   reaction?: { emoji?: string };
   button?: { text?: string };
+  // Llega cuando el cliente escribe desde un anuncio o publicación de Meta (Click to WhatsApp)
+  referral?: { source_url?: string; source_type?: string; source_id?: string; headline?: string; body?: string; ctwa_clid?: string };
   interactive?: {
     button_reply?: { id?: string; title?: string };
     list_reply?: { id?: string; title?: string };
@@ -135,9 +137,12 @@ interface MetaAttachment {
   type?: string;
   payload?: { url?: string; sticker_id?: number; title?: string; coordinates?: { lat?: number; long?: number } };
 }
+// Referencia de Meta cuando el chat abre desde un anuncio, una publicación o un enlace m.me/ig.me con ?ref=
+interface MetaReferral { source?: string; type?: string; ref?: string; ad_id?: string; ads_context_data?: { ad_title?: string } }
 interface Messaging {
   sender?: { id?: string };
-  message?: { text?: string; is_echo?: boolean; attachments?: MetaAttachment[] };
+  referral?: MetaReferral;
+  message?: { text?: string; is_echo?: boolean; attachments?: MetaAttachment[]; referral?: MetaReferral };
   postback?: { title?: string; payload?: string };
 }
 interface Change { field?: string; value?: Record<string, unknown> }
@@ -220,8 +225,30 @@ function describeWa(m: WaMessage): { label: string; waType: string; mediaId?: st
 }
 
 type Lead = Record<string, unknown> & {
-  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment"; adj?: Adjunto;
+  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment"; adj?: Adjunto; fuente?: string;
 };
+
+function fuenteMeta(r?: MetaReferral): string | undefined {
+  if (!r) return undefined;
+  if (r.source === "ADS" || r.ad_id) return ["Anuncio", r.ads_context_data?.ad_title || r.ad_id || ""].filter(Boolean).join(" · ");
+  if (r.ref) return "Enlace · " + String(r.ref).slice(0, 80);
+  return r.source ? "Referencia · " + r.source : undefined;
+}
+
+// De dónde llegó un mensaje de WhatsApp: anuncio/publicación de Meta (referral) o la
+// página web (el botón agrega «(Vengo de la web · Google · campaña)» al texto).
+function fuenteWa(m: WaMessage): string | undefined {
+  const r = m.referral;
+  if (r && (r.source_type || r.source_url)) {
+    const tipo = r.source_type === "post" ? "Publicación de Meta" : "Anuncio de Meta";
+    const titulo = (r.headline || r.body || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    return [tipo === "Anuncio de Meta" ? "Anuncio" : "Publicación", titulo || r.source_id || "", r.source_url || ""].filter(Boolean).join(" · ");
+  }
+  const t = m.text?.body || "";
+  const w = t.match(/\(Vengo de la web([^)]*)\)/);
+  if (w) return ("Web" + w[1]).trim();
+  return undefined;
+}
 
 // De un evento de Meta saca los leads (WhatsApp / Instagram / Facebook).
 // Meta AGRUPA notificaciones (varios changes/messages/messaging por entry, p. ej.
@@ -245,6 +272,7 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
           servicio: "WhatsApp",
           idea: d.label || "[mensaje]",
           origen: "whatsapp",
+          fuente: fuenteWa(m),
           waType: d.waType,
           mediaId: d.mediaId,
           caption: d.caption,
@@ -269,6 +297,7 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
         nombre: plat + " (DM)", contacto: dm.sender?.id || "", servicio: plat + " · DM",
         idea: d.label, origen: object, kind: "dm", waType: d.type, texto: d.texto, metaImg: d.img, adj: d.adj,
         ibId: dm.postback?.payload,
+        fuente: fuenteMeta(dm.message?.referral || dm.referral),
       });
     }
   }
@@ -455,7 +484,7 @@ async function procesarLead(lead: Lead): Promise<void> {
 
         // la foto pequeña se guarda para verla al instante; todo lo demás (o una foto
         // grande) queda como adjunto que se pide a Meta al abrirlo
-        await addConvoMsg(String(lead.contacto), String(lead.nombre || ""), "coleccionista", String(lead.idea || ""), imgUrl, "whatsapp", imgUrl ? undefined : lead.adj);
+        await addConvoMsg(String(lead.contacto), String(lead.nombre || ""), "coleccionista", String(lead.idea || ""), imgUrl, "whatsapp", imgUrl ? undefined : lead.adj, lead.fuente);
 
         // Copia permanente del archivo (Meta lo borra a los ~30 días). Corre después
         // de responder, para no demorar a Ana.
@@ -538,7 +567,7 @@ async function procesarLead(lead: Lead): Promise<void> {
         const adjDm = lead.adj as Adjunto | undefined;
         if (adjDm && adjDm.tipo !== "enlace") lead.adj = { ...adjDm, url: await archivarUrl(adjDm.url) };
         const esNuevoDm = !(await getConvo(String(lead.contacto)).catch(() => undefined));
-        await addConvoMsg(String(lead.contacto), nombre, "coleccionista", String(lead.idea || ""), imgUrl, canal, lead.adj);
+        await addConvoMsg(String(lead.contacto), nombre, "coleccionista", String(lead.idea || ""), imgUrl, canal, lead.adj, lead.fuente);
         if (lead.waType !== "reaction") {
           await pushAll("💬 " + (nombre || (canal === "instagram" ? "Instagram" : "Messenger")), String(lead.idea || "Nuevo mensaje"), "/os").catch(() => {});
         }

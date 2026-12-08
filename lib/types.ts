@@ -50,6 +50,7 @@ export interface Conversation {
   lastAt: string; // ISO del último mensaje
   unread?: boolean;
   outcome?: Outcome; // hacia dónde cerró/va
+  fuente?: string; // de dónde llegó (anuncio, web · Google Ads, enlace…)
 }
 
 // Tatuador / Maestro (para la agenda)

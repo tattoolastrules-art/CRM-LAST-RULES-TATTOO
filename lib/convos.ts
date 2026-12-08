@@ -31,6 +31,7 @@ export interface Convo {
   messages: ConvoMsg[];
   lastAt: string;
   unread: boolean;
+  fuente?: string; // de dónde llegó el chat (anuncio, web · Google, Instagram…)
   alert24?: string; // marca del último aviso de "ventana por vencerse" (ts del mensaje que lo disparó)
 }
 
@@ -122,6 +123,7 @@ export async function addConvoMsg(
   img?: string,
   canal?: Convo["canal"],
   adj?: Adjunto,
+  fuente?: string,
 ): Promise<Convo | undefined> {
   if (!contacto || (!text && !img && !adj)) return;
   const now = new Date().toISOString();
@@ -152,6 +154,7 @@ export async function addConvoMsg(
       return m;
     });
   }
+  if (fuente && (!c.fuente || /^Anuncio/.test(fuente))) c.fuente = fuente.slice(0, 200);
   c.lastAt = now;
   c.unread = sender === "coleccionista";
   await writeOne(c);

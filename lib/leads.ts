@@ -9,6 +9,7 @@ export interface Lead {
   presupuesto: string; idea: string; fecha: string; estado: string; origen: string;
   notas: string; maestro: string; fechaCita: string;
   seguimientos?: Record<string, string>; // pasos de seguimiento ya enviados
+  fuente?: string; // de dónde llegó: anuncio de Meta, web · Google Ads, Instagram…
 }
 
 const s = (v: unknown, n: number) => String(v ?? "").slice(0, n);
@@ -32,6 +33,7 @@ export async function addLead(item: Record<string, unknown>): Promise<Lead> {
     notas: "",
     maestro: "",
     fechaCita: "",
+    ...(item.fuente ? { fuente: s(item.fuente, 200) } : {}),
   };
   leads.unshift(lead);
   await saveJSON("leads", leads.slice(0, 500));
@@ -48,6 +50,7 @@ export async function upsertLeadByContact(item: Record<string, unknown>): Promis
     const nuevaIdea = s(item.idea, 500);
     if (nuevaIdea) found.idea = s(found.idea ? found.idea + " | " + nuevaIdea : nuevaIdea, 1200);
     found.fecha = new Date().toISOString();
+    if (item.fuente && (!found.fuente || /^Anuncio/.test(String(item.fuente)))) found.fuente = s(item.fuente, 200);
     if (found.estado === "descartado") found.estado = "nuevo";
     await saveJSON("leads", leads);
     return found;
