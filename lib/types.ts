@@ -21,6 +21,7 @@ export interface Message {
   sender: Sender;
   text: string;
   at: string; // ISO
+  por?: string; // quién del equipo lo envió
 }
 
 export interface Contact {
@@ -50,6 +51,7 @@ export interface Conversation {
   lastAt: string; // ISO del último mensaje
   unread?: boolean;
   outcome?: Outcome; // hacia dónde cerró/va
+  asignado?: { email: string; nombre: string; at: string }; // quién atiende el chat
   fuente?: string; // de dónde llegó (anuncio, web · Google Ads, enlace…)
 }
 

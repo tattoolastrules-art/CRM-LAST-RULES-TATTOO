@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { verifySession } from "@/lib/auth";
-import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts } from "@/lib/convos";
+import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts, asignarConvo } from "@/lib/convos";
 import { sendWhatsAppText, sendWhatsAppImage, uploadWhatsAppMedia, waConfigured, sendWhatsAppTemplate } from "@/lib/whatsapp";
 import { sendMetaDM } from "@/lib/meta-send";
 import { plantillaWa, paramsPlantilla, textoPlantilla } from "@/lib/plantillas-wa";
@@ -28,7 +28,9 @@ export async function GET(req: Request) {
 const unChat = (c: unknown) => ({ ok: true, convos: c ? [c] : [] });
 
 export async function POST(req: Request) {
-  if (!(await requireSession())) return Response.json({ error: "no_autorizado" }, { status: 403 });
+  const ses = await requireSession();
+  if (!ses) return Response.json({ error: "no_autorizado" }, { status: 403 });
+  const yo = { email: ses.email, nombre: ses.name }; // queda en cada mensaje que envíe esta persona
 
   const ct = req.headers.get("content-type") || "";
 
@@ -46,7 +48,7 @@ export async function POST(req: Request) {
       const buf = Buffer.from(await file.arrayBuffer());
       const mediaId = await uploadWhatsAppMedia(buf, file.type || "image/jpeg");
       await sendWhatsAppImage(contacto, mediaId, caption || undefined);
-      const c = await addConvoMsg(contacto, "", "equipo", caption || "", /^data:image\/(jpeg|png|gif|webp);base64,/i.test(thumb) ? thumb : undefined);
+      const c = await addConvoMsg(contacto, "", "equipo", caption || "", /^data:image\/(jpeg|png|gif|webp);base64,/i.test(thumb) ? thumb : undefined, undefined, undefined, undefined, yo);
       return Response.json(unChat(c));
     } catch (e) {
       return Response.json({ error: (e as Error).message }, { status: 500 });
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
       const canal = (await getConvo(String(b.contacto)))?.canal || "whatsapp";
       if (canal === "whatsapp") await sendWhatsAppText(String(b.contacto), String(b.text));
       else await sendMetaDM(String(b.contacto), String(b.text));
-      const c = await addConvoMsg(String(b.contacto), "", "equipo", String(b.text), undefined, canal);
+      const c = await addConvoMsg(String(b.contacto), "", "equipo", String(b.text), undefined, canal, undefined, undefined, yo);
       return Response.json(unChat(c));
     } catch (e) {
       return Response.json({ error: (e as Error).message }, { status: 500 });
@@ -80,11 +82,21 @@ export async function POST(req: Request) {
       const params = paramsPlantilla(p, nombre, texto);
       const textoChat = textoPlantilla(p, nombre, params[1] || "");
       await sendWhatsAppTemplate(String(b.contacto), p.nombre, params);
-      const c = await addConvoMsg(String(b.contacto), "", "equipo", textoChat);
+      const c = await addConvoMsg(String(b.contacto), "", "equipo", textoChat, undefined, undefined, undefined, undefined, yo);
       return Response.json(unChat(c));
     } catch (e) {
       return Response.json({ error: (e as Error).message }, { status: 500 });
     }
+  }
+  // Tomar / soltar el chat. Soltar el de otra persona solo lo puede un administrador.
+  if ((b.action === "tomar" || b.action === "soltar") && b.contacto) {
+    const actual = await getConvo(String(b.contacto));
+    if (!actual) return Response.json({ error: "chat no encontrado" }, { status: 404 });
+    if (b.action === "soltar" && actual.asignado && actual.asignado.email !== ses.email && ses.role !== "admin") {
+      return Response.json({ error: "Solo quien lo atiende o un administrador puede soltarlo" }, { status: 403 });
+    }
+    const c = await asignarConvo(String(b.contacto), b.action === "tomar" ? yo : null);
+    return Response.json(unChat(c));
   }
   if (b.action === "read" && b.id) {
     await markConvoRead(String(b.id));

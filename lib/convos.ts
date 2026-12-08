@@ -16,7 +16,11 @@ export interface ConvoMsg {
   at: string;
   img?: string; // /api/media/<id> (Supabase) o dataURL (local)
   adj?: Adjunto; // video, audio, documento, sticker, foto grande o enlace
+  por?: string; // nombre de quien respondió desde el CRM (solo mensajes del equipo)
 }
+
+// Quién está atendiendo el chat (lo toma a mano o al responder por primera vez)
+export interface Asignado { email: string; nombre: string; at: string }
 // Archivo adjunto que se ve/abre desde la bandeja. Las fotos/videos/audios/PDF de
 // WhatsApp NO se guardan en la base: se piden a Meta al abrirlos (/api/media/wa/<id>).
 export interface Adjunto {
@@ -31,6 +35,7 @@ export interface Convo {
   messages: ConvoMsg[];
   lastAt: string;
   unread: boolean;
+  asignado?: Asignado;
   fuente?: string; // de dónde llegó el chat (anuncio, web · Google, Instagram…)
   alert24?: string; // marca del último aviso de "ventana por vencerse" (ts del mensaje que lo disparó)
 }
@@ -124,6 +129,7 @@ export async function addConvoMsg(
   canal?: Convo["canal"],
   adj?: Adjunto,
   fuente?: string,
+  por?: { email: string; nombre: string },
 ): Promise<Convo | undefined> {
   if (!contacto || (!text && !img && !adj)) return;
   const now = new Date().toISOString();
@@ -138,6 +144,7 @@ export async function addConvoMsg(
     text: String(text || "").slice(0, 1500),
     at: now,
     ...(imgRef ? { img: imgRef } : {}),
+    ...(sender === "equipo" && por?.nombre ? { por: por.nombre.slice(0, 60) } : {}),
     ...(adj?.url ? { adj: { tipo: adj.tipo, url: String(adj.url).slice(0, 2000), ...(adj.nombre ? { nombre: String(adj.nombre).slice(0, 200) } : {}) } } : {}),
   });
   const quitadas: string[] = [];
@@ -154,6 +161,8 @@ export async function addConvoMsg(
       return m;
     });
   }
+  // el primero del equipo que responde queda atendiendo el chat (si nadie lo tenía)
+  if (sender === "equipo" && por?.email && !c.asignado) c.asignado = { email: por.email, nombre: por.nombre, at: now };
   if (fuente && (!c.fuente || /^Anuncio/.test(fuente))) c.fuente = fuente.slice(0, 200);
   c.lastAt = now;
   c.unread = sender === "coleccionista";
@@ -201,4 +210,14 @@ export async function checkWindowAlerts(force = false): Promise<number> {
     }
   }
   return avisos;
+}
+
+// Tomar (quien) o soltar (null) un chat. Devuelve el chat actualizado.
+export async function asignarConvo(contacto: string, quien: { email: string; nombre: string } | null): Promise<Convo | undefined> {
+  const c = await readOne(contacto);
+  if (!c) return;
+  if (quien) c.asignado = { email: quien.email, nombre: quien.nombre, at: new Date().toISOString() };
+  else delete c.asignado;
+  await writeOne(c);
+  return c;
 }

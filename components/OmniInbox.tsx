@@ -137,12 +137,14 @@ function mapReal(list: Array<Record<string, unknown>>): Item[] {
     unread: !!c.unread,
     lastAt: c.lastAt as string,
     fuente: (c.fuente as string) || undefined,
+    asignado: (c.asignado as Conversation["asignado"]) || undefined,
     messages: ((c.messages as Array<Record<string, string>>) || []).map((m) => ({
       id: m.id,
       at: m.at,
       text: m.text,
       img: m.img,
       adj: (m as unknown as { adj?: unknown }).adj,
+      por: m.por || undefined,
       sender: m.sender === "coleccionista" ? "coleccionista" : m.sender === "equipo" ? "maestro" : "lana",
     })),
     real: true,
@@ -201,6 +203,10 @@ export default function OmniInbox() {
   const [tplEstados, setTplEstados] = useState<Record<string, EstadoTpl>>({});
   const [tplAdmin, setTplAdmin] = useState(false);
   const [tplAviso, setTplAviso] = useState("");
+  const [yo, setYo] = useState<{ email: string; name: string; role: string } | null>(null);
+  useEffect(() => {
+    fetch("/api/auth").then((r) => r.json()).then((d) => d.user && setYo(d.user)).catch(() => {});
+  }, []);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [showComments, setShowComments] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -342,6 +348,24 @@ export default function OmniInbox() {
       })
       .catch(() => alert("Error de conexión"))
       .finally(() => setCBusy(""));
+  }
+
+  // Tomar o soltar el chat seleccionado (queda a nombre de quien lo atiende)
+  function asignar(accion: "tomar" | "soltar") {
+    if (!selected?.real) return;
+    const a = selected.asignado;
+    if (accion === "tomar" && a && a.email !== yo?.email && !confirm(`${a.nombre} está atendiendo este chat. ¿Quieres tomarlo tú?`)) return;
+    fetch("/api/convos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: accion, contacto: selected.id.slice(2) }),
+    })
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) alert(d.error || "No se pudo");
+        else if (d.convos) mergeRaw(d.convos);
+      })
+      .catch(() => alert("Error de conexión"));
   }
 
   function cargarPlantillas() {
@@ -556,6 +580,14 @@ export default function OmniInbox() {
                       {last?.sender !== "coleccionista" && "✓ "}
                       {last?.text}
                     </span>
+                    {c.asignado && (
+                      <span
+                        title={"Lo atiende " + c.asignado.nombre}
+                        className={`max-w-[80px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[9px] ${c.asignado.email === yo?.email ? "bg-[#00a884]/20 text-[#00a884]" : "bg-[#f5a623]/15 text-[#f5a623]"}`}
+                      >
+                        👤 {c.asignado.email === yo?.email ? "Tú" : c.asignado.nombre.split(" ")[0]}
+                      </span>
+                    )}
                     {c.unread && (
                       <span className="h-4 min-w-4 rounded-full bg-[#00a884] px-1 text-center text-[10px] font-bold text-[#0b141a]">
                         1
@@ -704,6 +736,34 @@ export default function OmniInbox() {
               )}
             </div>
           </div>
+          {selected.real && (() => {
+            const a = selected.asignado;
+            const mio = !!a && a.email === yo?.email;
+            return (
+              <div className="flex shrink-0 items-center gap-2">
+                {a ? (
+                  <span
+                    title={`Lo atiende ${a.nombre} desde ${new Date(a.at).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}`}
+                    className={`max-w-[130px] truncate rounded-full px-2 py-0.5 text-[10px] ${mio ? "bg-[#00a884]/20 text-[#00a884]" : "bg-[#f5a623]/15 text-[#f5a623]"}`}
+                  >
+                    👤 {mio ? "Lo atiendes tú" : a.nombre}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-[#8696a0]">Sin asignar</span>
+                )}
+                {mio || (a && yo?.role === "admin") ? (
+                  <button onClick={() => asignar("soltar")} className="rounded-lg border border-[#2a3942] px-2 py-1 text-[11px] text-[#8696a0] hover:text-[#e9edef]">
+                    Soltar
+                  </button>
+                ) : null}
+                {!mio && (
+                  <button onClick={() => asignar("tomar")} className="rounded-lg bg-[#00a884] px-2.5 py-1 text-[11px] font-medium text-[#0b141a]">
+                    Tomar chat
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Mensajes */}
@@ -721,7 +781,7 @@ export default function OmniInbox() {
                 >
                   {m.sender === "maestro" && (
                     <div className="mb-0.5 text-[10px] font-semibold text-[#00a884]">
-                      los tatuadores
+                      {m.por || "Equipo"}
                     </div>
                   )}
                   {(m as Message & { img?: string }).img && (
