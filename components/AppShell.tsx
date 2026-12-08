@@ -58,6 +58,23 @@ const THEME_META: Record<Theme, { Icon: typeof Monitor; label: string }> = {
 };
 type AuthUser = { email: string; role: string; name: string; owner?: boolean } | null;
 
+// Cuántas veces vio esta persona la bienvenida y las novedades de la versión actual
+type Vistas = { v: string; arranque: number; novedades: number };
+function vistas(email: string): Vistas {
+  try {
+    const x = JSON.parse(localStorage.getItem(`lr_vistas_${email}`) || "null") as Vistas | null;
+    if (x && x.v === VERSION) return x;
+  } catch { /* dato dañado: se empieza de cero */ }
+  // quien ya vio las novedades 2.0 con el sistema anterior cuenta como 1 vez
+  const yaVio = localStorage.getItem(`lr_version_${email}`) === VERSION ? 1 : 0;
+  return { v: VERSION, arranque: yaVio, novedades: yaVio };
+}
+function sumarVista(email: string, que: "arranque" | "novedades") {
+  const x = vistas(email);
+  x[que] += 1;
+  localStorage.setItem(`lr_vistas_${email}`, JSON.stringify(x));
+}
+
 const ITEMS = [
   { id: "flujos" as const, label: "Flujos", Icon: Workflow },
   { id: "omni" as const, label: "Omnicanal", Icon: MessageCircleMore },
@@ -116,13 +133,18 @@ export default function AppShell() {
     if (typeof Notification !== "undefined" && Notification.permission === "granted" && localStorage.getItem("lr_push") === "on") {
       setPushOn(true);
     }
-    if (!sessionStorage.getItem("lr_boot")) setBooting(true);
   }, []);
 
-  // presentación de la versión nueva: obligatoria, una vez por usuario y versión
+  // Bienvenida con voz y presentación de la versión: cada persona las ve solo las
+  // 2 primeras veces que entra en esta versión; con una versión nueva vuelven a salir.
   const emailUsuario = user?.email;
+  const [decidido, setDecidido] = useState(false);
   useEffect(() => {
-    if (emailUsuario && localStorage.getItem(`lr_version_${emailUsuario}`) !== VERSION) setNovedades(true);
+    if (!emailUsuario) return;
+    const v = vistas(emailUsuario);
+    if (!sessionStorage.getItem("lr_boot") && v.arranque < 2) setBooting(true);
+    if (v.novedades < 2) setNovedades(true);
+    setDecidido(true);
   }, [emailUsuario]);
 
   // Notificaciones de ESTE dispositivo (cada quien las activa donde quiera)
@@ -207,8 +229,9 @@ export default function AppShell() {
 
   if (loading) return <div className="flex h-screen w-screen items-center justify-center bg-navy text-bone-dim">…</div>;
   if (!user) return <Login onLogin={setUser} />;
-  if (!booting && novedades) return <Novedades onDone={() => { localStorage.setItem(`lr_version_${user.email}`, VERSION); setNovedades(false); }} />;
-  if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); setBooting(false); }} />;
+  if (!decidido) return <div className="h-screen w-screen bg-navy" />;
+  if (!booting && novedades) return <Novedades onDone={() => { sumarVista(user.email, "novedades"); setNovedades(false); }} />;
+  if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); sumarVista(user.email, "arranque"); setBooting(false); }} />;
 
   const isAdmin = user.role === "admin";
   const base = ITEMS.filter((it) => {

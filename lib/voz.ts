@@ -7,8 +7,8 @@
 import guion from "./voz-guion.json";
 
 const MUSICA = "/sounds/boot.mp3";
-const MUSICA_BASE = 0.14; // volumen de la música sola
-const MUSICA_BAJO_VOZ = 0.04; // volumen de la música mientras habla la voz
+const MUSICA_BASE = 0.22; // volumen de la música sola
+const MUSICA_BAJO_VOZ = 0.07; // volumen de la música mientras habla la voz
 
 export interface Mezcla {
   hablando: (si: boolean) => void;

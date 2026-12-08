@@ -55,7 +55,10 @@ export async function POST(req: Request) {
   }
 
   const token = await signSession({ email: user.email, role: user.role, name: user.name, exp: Date.now() + WEEK });
-  const r = NextResponse.json({ user: { email: user.email, role: user.role, name: user.name } });
+  // owner va también aquí: sin él, el menú «Sistema» no salía hasta recargar la página
+  const { isOwnerEmail } = await import("@/lib/owner");
+  const owner = await isOwnerEmail(user.email);
+  const r = NextResponse.json({ user: { email: user.email, role: user.role, name: user.name, owner } });
   r.cookies.set("lr_session", token, { httpOnly: true, sameSite: "lax", maxAge: WEEK / 1000, path: "/" });
   return r;
 }
