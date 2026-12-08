@@ -1,0 +1,72 @@
+[
+  {
+    "id": "01-intro",
+    "titulo": "Bienvenido a Last Rules OS 2.0",
+    "texto": "Hola, Alejandro. Este es el tutorial de Last Rules O-Ese, dos punto cero. Ojo con algo importante: una cosa es el CRM, que es esta aplicación interna en app punto last rules tattoo punto com, donde trabaja el equipo. Y otra cosa es la página web pública, last rules tattoo punto com, la que ven los clientes. Aquí te muestro el CRM módulo por módulo, desde el celular."
+  },
+  {
+    "id": "02-menu",
+    "titulo": "Entrar y el menú",
+    "texto": "Entras con tu correo y tu contraseña. Abajo tienes el menú con todos los módulos: Flujos, Omnicanal, CRM, Reservas, Planner, Agenda, Sitio, Funciones y Usuarios. Arriba están los botones rápidos: Modo IA o Manual, Avisos para activar notificaciones en este celular, el tema claro u oscuro, y Salir."
+  },
+  {
+    "id": "03-omni",
+    "titulo": "Omnicanal: todos los chats en un solo lugar",
+    "texto": "Omnicanal es la bandeja de todos los mensajes: WhatsApp, Instagram y Facebook en un solo lugar. Arriba filtras por canal, y en Comentarios ves lo que la gente escribe en las publicaciones. Cada chat muestra de dónde llegó el cliente, por ejemplo desde la página web o desde un anuncio, y quién del equipo lo está atendiendo."
+  },
+  {
+    "id": "04-chat",
+    "titulo": "Tomar el chat y responder",
+    "texto": "Regla número uno: antes de responder, toca Tomar chat. Así todo el equipo ve que ese cliente ya lo atiendes tú y nadie responde encima. Cuando termines, lo puedes soltar. Cada mensaje del equipo muestra pequeñito el nombre de quien lo escribió. Ana sugiere la respuesta si quieres ayuda, puedes poner emojis y adjuntar fotos."
+  },
+  {
+    "id": "05-ventana",
+    "titulo": "La ventana de 24 horas y las plantillas",
+    "texto": "Regla número dos: en WhatsApp solo puedes escribir libre durante las veinticuatro horas siguientes al último mensaje del cliente. Arriba ves cuánto queda de ventana. Si se cierra, la única forma de retomar es con una Plantilla aprobada por Meta. Las plantillas cuestan, así que úsalas con criterio. Responder dentro de las veinticuatro horas es gratis."
+  },
+  {
+    "id": "06-crm",
+    "titulo": "CRM: el embudo de ventas",
+    "texto": "En CRM ves los números del estudio: leads totales, reservas que llegaron por la web, los que están en cierre y la tasa de conversión. El embudo muestra en qué etapa va cada cliente: nuevo, calificando, cotizado, asesoría, agendando, abono y cerrado. Toca una etapa para filtrar, y con el buscador encuentras a cualquier cliente."
+  },
+  {
+    "id": "07-reservas",
+    "titulo": "Reservas: cambiar estado y asignar tatuador",
+    "texto": "En Reservas llegan las solicitudes que los clientes llenan en la página web. Cada tarjeta tiene el nombre, el teléfono y la idea del tatuaje. Aquí cambias el estado: nuevo, contactado, agendado o descartado. Asignas el tatuador, dejas una nota, eliges fecha y hora, y con Agendar se crea la cita en Google Calendar. NOVA encendida significa que Ana responde sola por WhatsApp. Con CSV descargas toda la lista."
+  },
+  {
+    "id": "08-agenda",
+    "titulo": "Agenda de los tatuadores",
+    "texto": "La Agenda muestra la semana de cada tatuador. Tocas el nombre del artista para ver solo sus citas. Con Nueva cita registras al cliente, el tatuaje, el estilo, la hora y cuántas horas dura. Cada cita muestra si el abono ya está pagado o pendiente. En Seguimientos ves a quién hay que escribirle después de la sesión."
+  },
+  {
+    "id": "09-planner",
+    "titulo": "Planner de marketing",
+    "texto": "El Planner es para organizar el contenido de redes. Escribes la idea, eliges el canal, Instagram, Facebook, TikTok o WhatsApp, y le das Añadir. Después la arrastras entre columnas según avance: Ideas, En diseño, Programada y Publicada. En Calendario ves todo por fechas y puedes crear una campaña tocando un día."
+  },
+  {
+    "id": "10-flujos",
+    "titulo": "Flujos: lo que Ana responde sola",
+    "texto": "En Flujos están las reglas de lo que Ana responde automáticamente: la bienvenida, las preguntas listas que ven los clientes, los precios, las citas y los seguimientos. Puedes verlos en Lista o en Lienzo, editar cada tarjeta y crear un flujo nuevo. Cambia los textos con cuidado, porque esto es lo que leen los clientes."
+  },
+  {
+    "id": "11-sitio",
+    "titulo": "Sitio: editar la página web desde el CRM",
+    "texto": "El módulo Sitio es la herramienta del CRM para editar la página web pública. Aquí cambias tatuadores, publicaciones, noticias, premios y la información del estudio. Ojo: lo que editas aquí no se ve en la página web hasta que tocas Publicar al sitio. Con Ver sitio revisas cómo quedó."
+  },
+  {
+    "id": "12-usuarios",
+    "titulo": "Usuarios: crear, editar y eliminar",
+    "texto": "En Usuarios creas a alguien nuevo con Nuevo usuario: nombre, correo y rol. Administrador tiene control total. Artista solo ve su portafolio y su agenda. Con el lápiz editas o desactivas, con la llave le asignas la contraseña, y con la caneca eliminas. Eliminar no tiene vuelta atrás, así que mejor desactiva si solo es temporal."
+  },
+  {
+    "id": "13-respaldos",
+    "titulo": "Respaldos y Funciones",
+    "texto": "La información se respalda sola en Google Drive: los archivos de los chats todos los días y una copia completa cada semana. Eso lo administra Chato desde Sistema, que solo ve el dueño. En Funciones ves todo lo que el sistema ya hace y lo que se puede activar más adelante."
+  },
+  {
+    "id": "14-reglas",
+    "titulo": "Las reglas de oro",
+    "texto": "Resumen de las reglas de oro. Uno: toma el chat antes de responder. Dos: responde dentro de las veinticuatro horas. Tres: las plantillas cuestan, úsalas solo para retomar. Cuatro: actualiza el estado de cada reserva. Cinco: el CRM es interno, la página web solo cambia cuando publicas. Y seis: si algo falla, avísale a Chato. Listo, Alejandro. A romperla."
+  }
+]

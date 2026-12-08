@@ -13,7 +13,8 @@ import path from "path";
 const SB_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
-export const usingSupabase = !!(SB_URL && SB_KEY);
+// LR_LOCAL=1 (solo en este PC, p. ej. para grabar tutoriales con datos de prueba): nunca toca la base real
+export const usingSupabase = !!(SB_URL && SB_KEY) && process.env.LR_LOCAL !== "1";
 
 // Llamada a la API REST de Supabase. Lanza error si la respuesta no es 2xx.
 export async function sb<T = unknown>(

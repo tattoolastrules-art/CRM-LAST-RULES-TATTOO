@@ -24,7 +24,7 @@ export default function ReservasAdmin() {
   }
   useEffect(() => {
     load();
-    fetch("/api/content").then((r) => r.json()).then((c) => settatuadores((c.tatuadores || []).map((t: { nombre: string }) => t.nombre))).catch(() => {});
+    fetch("/api/content").then((r) => r.json()).then((c) => settatuadores((c.tatuadores || []).filter((t: { activo?: boolean }) => t.activo !== false).map((t: { nombre: string }) => t.nombre))).catch(() => {});
     fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((s) => s && setAnova(!!s.anovaAuto)).catch(() => {});
   }, []);
 

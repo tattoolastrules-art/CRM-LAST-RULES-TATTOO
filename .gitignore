@@ -63,3 +63,4 @@ next-env.d.ts
 /.fb-sys.tmp
 respaldos/
 scripts/voz-muestras/
+/tutorial-video/

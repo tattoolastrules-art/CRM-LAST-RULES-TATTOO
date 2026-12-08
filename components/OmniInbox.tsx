@@ -692,7 +692,7 @@ export default function OmniInbox() {
           </div>
         ) : (<>
         {/* Header */}
-        <div className="flex items-center gap-3 bg-[#202c33] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-[#202c33] px-4 py-2">
           <button onClick={() => setMobileChat(false)} className="-ml-1 text-[#8696a0] hover:text-[#e9edef] sm:hidden" aria-label="Volver">
             <ArrowLeft size={20} />
           </button>
@@ -702,7 +702,7 @@ export default function OmniInbox() {
           >
             {selected.contact.name.replace("@", "").slice(0, 2).toUpperCase()}
           </div>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-[#e9edef]">
               {selected.contact.name}
               {selected.fuente && (
@@ -715,7 +715,7 @@ export default function OmniInbox() {
               )}
             </div>
             <div
-              className="flex items-center gap-1 text-[11px]"
+              className="flex flex-wrap items-center gap-x-1 text-[11px]"
               style={{ color: CHANNEL_COLOR[selected.channel] }}
             >
               {chIcon(selected.channel, 11)} {CHANNEL_LABELS[selected.channel]}
@@ -740,7 +740,7 @@ export default function OmniInbox() {
             const a = selected.asignado;
             const mio = !!a && a.email === yo?.email;
             return (
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto">
                 {a ? (
                   <span
                     title={`Lo atiende ${a.nombre} desde ${new Date(a.at).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}`}

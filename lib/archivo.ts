@@ -8,7 +8,7 @@
 // Solo funciona con Supabase configurado; sin él todo sigue como antes.
 import { randomUUID } from "node:crypto";
 
-const SB_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SB_URL = process.env.LR_LOCAL === "1" ? "" : (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const activo = () => !!(SB_URL && SB_KEY);
 const MAX = 45 * 1024 * 1024; // el plan gratis de Supabase acepta hasta 50 MB por archivo

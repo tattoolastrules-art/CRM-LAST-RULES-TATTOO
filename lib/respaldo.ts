@@ -7,7 +7,7 @@
 import { loadJSON, saveJSON, sb, usingSupabase } from "./store";
 import { refresh } from "./google";
 
-const SB_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SB_URL = process.env.LR_LOCAL === "1" ? "" : (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const sbAuth = () => ({ apikey: SB_KEY, ...(SB_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${SB_KEY}` } : {}) });
 
