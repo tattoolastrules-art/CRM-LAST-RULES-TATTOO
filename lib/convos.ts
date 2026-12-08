@@ -1,13 +1,28 @@
-// Conversaciones REALES de WhatsApp / Instagram / Messenger (clave "convos" en Neon).
+// Conversaciones REALES de WhatsApp / Instagram / Messenger.
 // El webhook agrega lo entrante y las respuestas de Ana; el panel agrega lo del equipo.
-import { loadJSON, saveJSON } from "./store";
+//
+// Dic-2026: antes todo era UN bloque ("convos") con las fotos metidas adentro, y la
+// bandeja lo bajaba completo cada 20 s → agotó la cuota de Neon. Ahora:
+//  - Supabase: una fila por conversación (tabla convos) y las fotos en la tabla media.
+//    La bandeja pide solo lo que cambió desde su última consulta (getConvosSince).
+//  - Local sin Supabase: el bloque de siempre en data/convos.json.
+import { randomUUID } from "crypto";
+import { loadJSON, saveJSON, sb, usingSupabase } from "./store";
 
 export interface ConvoMsg {
   id: string;
   sender: "coleccionista" | "ana" | "equipo";
   text: string;
   at: string;
-  img?: string; // miniatura en dataURL (fotos enviadas/recibidas)
+  img?: string; // /api/media/<id> (Supabase) o dataURL (local)
+  adj?: Adjunto; // video, audio, documento, sticker, foto grande o enlace
+}
+// Archivo adjunto que se ve/abre desde la bandeja. Las fotos/videos/audios/PDF de
+// WhatsApp NO se guardan en la base: se piden a Meta al abrirlos (/api/media/wa/<id>).
+export interface Adjunto {
+  tipo: "imagen" | "video" | "audio" | "documento" | "sticker" | "enlace";
+  url: string;
+  nombre?: string;
 }
 export interface Convo {
   id: string; // el número (WhatsApp) o id de usuario (IG/Messenger) del contacto
@@ -19,9 +34,85 @@ export interface Convo {
   alert24?: string; // marca del último aviso de "ventana por vencerse" (ts del mensaje que lo disparó)
 }
 
-export async function getConvos(): Promise<Convo[]> {
-  return loadJSON<Convo[]>("convos", []);
+const MAX_MSGS = 80;
+const MAX_IMGS = 10;
+const MAX_CONVOS_LOCAL = 120;
+const enc = encodeURIComponent;
+
+// ---------- almacenamiento ----------
+
+async function readAll(): Promise<Convo[]> {
+  if (!usingSupabase) return loadJSON<Convo[]>("convos", []);
+  const rows = await sb<{ data: Convo }[]>("convos?select=data&order=last_at.desc&limit=300");
+  return rows.map((r) => r.data);
 }
+
+async function readOne(id: string): Promise<Convo | undefined> {
+  if (!usingSupabase) return (await readAll()).find((c) => c.id === id);
+  const rows = await sb<{ data: Convo }[]>(`convos?id=eq.${enc(id)}&select=data`);
+  return rows[0]?.data;
+}
+
+async function writeOne(c: Convo): Promise<void> {
+  if (!usingSupabase) {
+    const all = (await readAll()).filter((x) => x.id !== c.id);
+    await saveJSON("convos", [c, ...all].slice(0, MAX_CONVOS_LOCAL));
+    return;
+  }
+  await sb("convos", {
+    method: "POST",
+    body: { id: c.id, data: c, last_at: c.lastAt, updated_at: new Date().toISOString() },
+    prefer: "resolution=merge-duplicates,return=minimal",
+  });
+}
+
+// Fotos: en Supabase se guardan aparte y el chat lleva solo el enlace.
+async function saveMedia(dataUrl: string): Promise<string> {
+  if (/^https:\/\//i.test(dataUrl)) return dataUrl; // foto de Instagram/Messenger: se enlaza tal cual
+  if (!usingSupabase) return dataUrl;
+  // solo fotos comunes (jpeg/png/gif/webp); nada de SVG/HTML disfrazado de imagen
+  const m = dataUrl.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!m) throw new Error("tipo de imagen no permitido");
+  const id = randomUUID();
+  await sb("media", { method: "POST", body: { id, mime: m[1], data: m[2] }, prefer: "return=minimal" });
+  return `/api/media/${id}`;
+}
+
+async function deleteMedia(urls: string[]): Promise<void> {
+  const ids = urls.map((u) => u.match(/^\/api\/media\/([\w-]+)$/)?.[1]).filter(Boolean) as string[];
+  if (!usingSupabase || !ids.length) return;
+  await sb(`media?id=in.(${ids.map(enc).join(",")})`, { method: "DELETE", prefer: "return=minimal" }).catch(() => {});
+}
+
+export async function getMedia(id: string): Promise<{ mime: string; data: Buffer } | null> {
+  if (!usingSupabase || !/^[\w-]{8,64}$/.test(id)) return null;
+  const rows = await sb<{ mime: string; data: string }[]>(`media?id=eq.${enc(id)}&select=mime,data`);
+  if (!rows[0]) return null;
+  return { mime: rows[0].mime, data: Buffer.from(rows[0].data, "base64") };
+}
+
+// ---------- lectura ----------
+
+export async function getConvos(): Promise<Convo[]> {
+  return readAll();
+}
+
+export async function getConvo(id: string): Promise<Convo | undefined> {
+  return readOne(id);
+}
+
+// Solo las conversaciones que cambiaron después de `since` (ISO). Sin `since`: todas.
+// `now` es la marca que el panel manda en la siguiente consulta.
+export async function getConvosSince(since?: string): Promise<{ convos: Convo[]; now: string }> {
+  const now = new Date().toISOString();
+  if (!usingSupabase || !since || isNaN(Date.parse(since))) return { convos: await readAll(), now };
+  // margen de 5 s por relojes y escrituras simultáneas (repetir una fila no hace daño)
+  const desde = new Date(Date.parse(since) - 5000).toISOString();
+  const rows = await sb<{ data: Convo }[]>(`convos?updated_at=gt.${enc(desde)}&select=data&order=last_at.desc`);
+  return { convos: rows.map((r) => r.data), now };
+}
+
+// ---------- escritura ----------
 
 export async function addConvoMsg(
   contacto: string,
@@ -30,56 +121,67 @@ export async function addConvoMsg(
   text: string,
   img?: string,
   canal?: Convo["canal"],
-): Promise<void> {
-  if (!contacto || (!text && !img)) return;
-  const convos = await getConvos();
-  let c = convos.find((x) => x.id === contacto);
+  adj?: Adjunto,
+): Promise<Convo | undefined> {
+  if (!contacto || (!text && !img && !adj)) return;
   const now = new Date().toISOString();
-  if (!c) {
-    c = { id: contacto, nombre: nombre || contacto, canal: canal || "whatsapp", messages: [], lastAt: now, unread: false };
-    convos.unshift(c);
-  }
+  const c: Convo = (await readOne(contacto)) ?? {
+    id: contacto, nombre: nombre || contacto, canal: canal || "whatsapp", messages: [], lastAt: now, unread: false,
+  };
   if (nombre && c.nombre === c.id) c.nombre = nombre;
+  const imgRef = img && img.length < 300000 ? await saveMedia(img).catch(() => undefined) : undefined;
   c.messages.push({
     id: "m" + Date.now() + Math.random().toString(36).slice(2, 6),
     sender,
     text: String(text || "").slice(0, 1500),
     at: now,
-    ...(img && img.length < 300000 ? { img } : {}),
+    ...(imgRef ? { img: imgRef } : {}),
+    ...(adj?.url ? { adj: { tipo: adj.tipo, url: String(adj.url).slice(0, 2000), ...(adj.nombre ? { nombre: String(adj.nombre).slice(0, 200) } : {}) } } : {}),
   });
-  if (c.messages.length > 80) c.messages = c.messages.slice(-80);
-  // limita cuántas imágenes guardamos por conversación (peso en la base)
+  const quitadas: string[] = [];
+  if (c.messages.length > MAX_MSGS) {
+    for (const m of c.messages.slice(0, c.messages.length - MAX_MSGS)) if (m.img) quitadas.push(m.img);
+    c.messages = c.messages.slice(-MAX_MSGS);
+  }
+  // limita cuántas imágenes guardamos por conversación
   const conImg = c.messages.filter((m) => m.img);
-  if (conImg.length > 10) {
-    const sobran = conImg.length - 10;
-    let quitadas = 0;
+  if (conImg.length > MAX_IMGS) {
+    let sobran = conImg.length - MAX_IMGS;
     c.messages = c.messages.map((m) => {
-      if (m.img && quitadas < sobran) { quitadas++; const { img: _drop, ...rest } = m; return rest as ConvoMsg; }
+      if (m.img && sobran > 0) { sobran--; quitadas.push(m.img); const { img: _drop, ...rest } = m; return rest as ConvoMsg; }
       return m;
     });
   }
   c.lastAt = now;
   c.unread = sender === "coleccionista";
-  await saveJSON("convos", convos.slice(0, 120));
+  await writeOne(c);
+  await deleteMedia(quitadas);
+  return c;
 }
 
 export async function markConvoRead(id: string): Promise<void> {
-  const convos = await getConvos();
-  const c = convos.find((x) => x.id === id);
-  if (c) { c.unread = false; await saveJSON("convos", convos); }
+  const c = await readOne(id);
+  if (c && c.unread) { c.unread = false; await writeOne(c); }
 }
 
 // Alerta de ventana de 24h: si un chat quedó SIN RESPONDER y le quedan pocas horas
 // de ventana (WhatsApp/Meta solo dejan escribir libre 24h tras el último mensaje
 // del cliente), avisa por push y al WhatsApp del estudio. Un solo aviso por ventana.
-export async function checkWindowAlerts(): Promise<number> {
+// Revisa solo los chats con movimiento en las últimas 24 h y como máximo cada 10 min.
+export async function checkWindowAlerts(force = false): Promise<number> {
+  if (!force) {
+    const marca = await loadJSON<{ at?: string }>("alert24_check", {});
+    if (marca.at && Date.now() - Date.parse(marca.at) < 10 * 60 * 1000) return 0;
+    await saveJSON("alert24_check", { at: new Date().toISOString() });
+  }
   const { pushAll } = await import("./push");
   const { notifyStudio } = await import("./notify");
-  const convos = await getConvos();
   const now = Date.now();
+  const recientes = usingSupabase
+    ? (await sb<{ data: Convo }[]>(`convos?last_at=gt.${enc(new Date(now - 24 * 3600e3).toISOString())}&select=data`)).map((r) => r.data)
+    : await readAll();
   let avisos = 0;
-  let changed = false;
-  for (const c of convos) {
+  for (const c of recientes) {
     const lastIn = [...c.messages].reverse().find((m) => m.sender === "coleccionista");
     if (!lastIn) continue;
     const last = c.messages[c.messages.length - 1];
@@ -87,7 +189,7 @@ export async function checkWindowAlerts(): Promise<number> {
     const sinResponder = last.sender === "coleccionista";
     if (sinResponder && restanteH > 0 && restanteH <= 6 && c.alert24 !== lastIn.at) {
       c.alert24 = lastIn.at;
-      changed = true;
+      await writeOne(c);
       avisos++;
       const h = Math.max(1, Math.floor(restanteH));
       const canal = c.canal === "whatsapp" ? "WhatsApp" : c.canal === "instagram" ? "Instagram" : "Messenger";
@@ -95,6 +197,5 @@ export async function checkWindowAlerts(): Promise<number> {
       await notifyStudio(`⏳ CHAT POR VENCERSE (${canal})\n${c.nombre}\nÚltimo mensaje sin responder — quedan ~${h} horas de ventana. Respondan ya o luego tocará plantilla.`).catch(() => {});
     }
   }
-  if (changed) await saveJSON("convos", convos);
   return avisos;
 }

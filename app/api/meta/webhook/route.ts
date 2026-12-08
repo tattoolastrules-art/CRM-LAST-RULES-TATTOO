@@ -11,7 +11,7 @@ import { loadJSON, saveJSON } from "@/lib/store";
 // Ids propios (página FB e IG del estudio): sus comentarios/respuestas no se registran (anti-bucle)
 const OWN_IDS = new Set(["797899886739979", "17841466188660965"]);
 import { getSettings, saveSettings } from "@/lib/settings";
-import { addConvoMsg, getConvos } from "@/lib/convos";
+import { addConvoMsg, getConvo, type Adjunto } from "@/lib/convos";
 import { pushAll } from "@/lib/push";
 import { notifyStudio } from "@/lib/notify";
 
@@ -168,23 +168,32 @@ export async function GET(req: Request) {
 }
 
 // Identifica el tipo de mensaje de WhatsApp y arma su descripción para el CRM
-function describeWa(m: WaMessage): { label: string; waType: string; mediaId?: string; caption?: string; texto?: string; ibId?: string } {
+// Adjunto de WhatsApp: el archivo se pide a Meta al abrirlo (no se guarda en la base)
+const waAdj = (tipo: Adjunto["tipo"], md?: WaMedia, nombre?: string): Adjunto | undefined =>
+  md?.id ? { tipo, url: `/api/media/wa/${encodeURIComponent(md.id)}`, ...(nombre ? { nombre } : {}) } : undefined;
+
+function describeWa(m: WaMessage): { label: string; waType: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; adj?: Adjunto } {
   const t = m.type || "text";
   switch (t) {
     case "text":
       return { label: m.text?.body || "", waType: "text", texto: m.text?.body || "" };
     case "image":
-      return { label: "📷 Imagen" + (m.image?.caption ? " — " + m.image.caption : ""), waType: "image", mediaId: m.image?.id, caption: m.image?.caption || "" };
+      return { label: "📷 Imagen" + (m.image?.caption ? " — " + m.image.caption : ""), waType: "image", mediaId: m.image?.id, caption: m.image?.caption || "", adj: waAdj("imagen", m.image) };
     case "video":
-      return { label: "🎬 Video" + (m.video?.caption ? " — " + m.video.caption : ""), waType: "video" };
+      return { label: "🎬 Video" + (m.video?.caption ? " — " + m.video.caption : ""), waType: "video", adj: waAdj("video", m.video) };
     case "audio":
-      return { label: "🎤 Nota de voz", waType: "audio" };
+      return { label: "🎤 Nota de voz", waType: "audio", adj: waAdj("audio", m.audio) };
     case "sticker":
-      return { label: "😄 Sticker", waType: "sticker" };
+      return { label: "😄 Sticker", waType: "sticker", adj: waAdj("sticker", m.sticker) };
     case "document":
-      return { label: "📄 " + (m.document?.filename || "Documento") + (m.document?.caption ? " — " + m.document.caption : ""), waType: "document" };
+      return { label: "📄 " + (m.document?.filename || "Documento") + (m.document?.caption ? " — " + m.document.caption : ""), waType: "document", adj: waAdj("documento", m.document, m.document?.filename || "Documento") };
     case "location":
-      return { label: "📍 Ubicación" + (m.location?.name ? ": " + m.location.name : ""), waType: "location" };
+      return {
+        label: "📍 Ubicación" + (m.location?.name ? ": " + m.location.name : ""), waType: "location",
+        adj: m.location?.latitude != null
+          ? { tipo: "enlace", url: `https://maps.google.com/?q=${m.location.latitude},${m.location.longitude}`, nombre: "Ver en el mapa" }
+          : undefined,
+      };
     case "contacts":
       return { label: "👤 Contacto compartido", waType: "contacts" };
     case "reaction":
@@ -201,13 +210,15 @@ function describeWa(m: WaMessage): { label: string; waType: string; mediaId?: st
       const ibId = m.interactive?.button_reply?.id || m.interactive?.list_reply?.id;
       return { label: title, waType: "text", texto: title, ibId };
     }
+    case "unsupported":
+      return { label: "⚠️ Mensaje que WhatsApp no comparte con el sistema (ver una vez, encuesta, evento…). Revísalo en el celular del estudio.", waType: "unsupported" };
     default:
       return { label: "[" + t + "]", waType: t };
   }
 }
 
 type Lead = Record<string, unknown> & {
-  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment";
+  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment"; adj?: Adjunto;
 };
 
 // De un evento de Meta saca los leads (WhatsApp / Instagram / Facebook).
@@ -237,6 +248,7 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
           caption: d.caption,
           texto: d.texto,
           ibId: d.ibId,
+          adj: d.adj,
         });
       }
     }
@@ -253,7 +265,7 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
       const d = describeMeta(dm);
       out.push({
         nombre: plat + " (DM)", contacto: dm.sender?.id || "", servicio: plat + " · DM",
-        idea: d.label, origen: object, kind: "dm", waType: d.type, texto: d.texto, metaImg: d.img,
+        idea: d.label, origen: object, kind: "dm", waType: d.type, texto: d.texto, metaImg: d.img, adj: d.adj,
         ibId: dm.postback?.payload,
       });
     }
@@ -279,33 +291,39 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
 }
 
 // Identifica el tipo de mensaje de Instagram/Messenger (equivalente a describeWa)
-function describeMeta(dm: Messaging): { label: string; type: string; img?: string; texto?: string } {
+function describeMeta(dm: Messaging): { label: string; type: string; img?: string; texto?: string; adj?: Adjunto } {
   const texto = dm.message?.text || dm.postback?.title || "";
   const labels: string[] = [];
   let img: string | undefined;
+  let adj: Adjunto | undefined;
+  const ponAdj = (tipo: Adjunto["tipo"], url?: string, nombre?: string) => {
+    if (!adj && url && /^https?:\/\//.test(url)) adj = { tipo, url, ...(nombre ? { nombre } : {}) };
+  };
   let type = "text";
   for (const a of dm.message?.attachments || []) {
     const t = a.type || "";
     if (t === "image") {
-      if (a.payload?.sticker_id) { labels.push("😄 Sticker"); type = "sticker"; }
+      if (a.payload?.sticker_id) { labels.push("😄 Sticker"); type = "sticker"; ponAdj("sticker", a.payload?.url); }
       else { labels.push("📷 Imagen"); if (!img && a.payload?.url) img = a.payload.url; type = "image"; }
-    } else if (t === "video" || t === "ig_reel" || t === "reel") { labels.push("🎬 Video"); type = "video"; }
-    else if (t === "audio") { labels.push("🎤 Nota de voz"); type = "audio"; }
-    else if (t === "file") { labels.push("📄 Archivo"); type = "document"; }
+    } else if (t === "video" || t === "ig_reel" || t === "reel") { labels.push("🎬 Video"); type = "video"; ponAdj(t === "video" ? "video" : "enlace", a.payload?.url, t === "video" ? undefined : "Ver reel"); }
+    else if (t === "audio") { labels.push("🎤 Nota de voz"); type = "audio"; ponAdj("audio", a.payload?.url); }
+    else if (t === "file") { labels.push("📄 Archivo"); type = "document"; ponAdj("documento", a.payload?.url, a.payload?.title || "Archivo"); }
     else if (t === "location") {
       const c = a.payload?.coordinates;
       labels.push("📍 Ubicación" + (c?.lat != null ? ` (${c.lat}, ${c.long})` : ""));
       type = "location";
+      if (c?.lat != null) ponAdj("enlace", `https://maps.google.com/?q=${c.lat},${c.long}`, "Ver en el mapa");
     } else if (t === "share" || t === "template" || t === "fallback") {
       labels.push("🔗 Compartió" + (a.payload?.title ? ": " + a.payload.title : " una publicación"));
       type = "share";
+      ponAdj("enlace", a.payload?.url, "Abrir lo que compartió");
     } else if (t === "story_mention") { labels.push("📣 Te mencionó en su historia"); type = "story_mention"; }
     else if (t === "like_heart") { labels.push("Reaccionó ❤️"); type = "reaction"; }
     else { labels.push("[" + t + "]"); type = type === "text" ? t : type; }
   }
   if (texto) type = "text"; // si escribió texto, Ana responde al texto (el adjunto queda etiquetado)
   const label = [texto, ...labels].filter(Boolean).join(" · ") || "[mensaje]";
-  return { label, type, img, texto };
+  return { label, type, img, texto, adj };
 }
 
 // Elige la respuesta de Ana según el tipo de mensaje
@@ -337,7 +355,7 @@ async function replyFor(
 
 // Historial reciente del chat (para que Ana recuerde lo ya hablado y no repita preguntas)
 async function chatHistory(contacto: string): Promise<ChatTurn[]> {
-  const convo = (await getConvos().catch(() => [])).find((c) => c.id === contacto);
+  const convo = await getConvo(contacto).catch(() => undefined);
   if (!convo) return [];
   return convo.messages
     .filter((m) => m.text)
@@ -420,7 +438,7 @@ async function procesarLead(lead: Lead): Promise<void> {
         }
 
         // ¿Es un contacto nuevo? (antes de registrar su mensaje) → bienvenida con botones
-        const esNuevo = !(await getConvos().catch(() => [])).some((c) => c.id === from);
+        const esNuevo = !(await getConvo(from).catch(() => undefined));
 
         await upsertLeadByContact(lead);
 
@@ -433,7 +451,9 @@ async function procesarLead(lead: Lead): Promise<void> {
           ? `data:${media.mime};base64,${media.b64}`
           : undefined;
 
-        await addConvoMsg(String(lead.contacto), String(lead.nombre || ""), "coleccionista", String(lead.idea || ""), imgUrl);
+        // la foto pequeña se guarda para verla al instante; todo lo demás (o una foto
+        // grande) queda como adjunto que se pide a Meta al abrirlo
+        await addConvoMsg(String(lead.contacto), String(lead.nombre || ""), "coleccionista", String(lead.idea || ""), imgUrl, "whatsapp", imgUrl ? undefined : lead.adj);
 
         // Notificación push al equipo (en los dispositivos con avisos activados)
         if (lead.waType !== "reaction") {
@@ -507,8 +527,8 @@ async function procesarLead(lead: Lead): Promise<void> {
         lead.nombre = nombre;
         await upsertLeadByContact(lead);
         const imgUrl = typeof lead.metaImg === "string" && lead.metaImg.startsWith("http") ? lead.metaImg : undefined;
-        const esNuevoDm = !(await getConvos().catch(() => [])).some((c) => c.id === String(lead.contacto));
-        await addConvoMsg(String(lead.contacto), nombre, "coleccionista", String(lead.idea || ""), imgUrl, canal);
+        const esNuevoDm = !(await getConvo(String(lead.contacto)).catch(() => undefined));
+        await addConvoMsg(String(lead.contacto), nombre, "coleccionista", String(lead.idea || ""), imgUrl, canal, lead.adj);
         if (lead.waType !== "reaction") {
           await pushAll("💬 " + (nombre || (canal === "instagram" ? "Instagram" : "Messenger")), String(lead.idea || "Nuevo mensaje"), "/os").catch(() => {});
         }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { ArrowLeft } from "lucide-react";
 import {
   Search,
@@ -37,6 +37,62 @@ async function resizeImage(file: File, maxDim = 1600, quality = 0.82): Promise<B
   });
 }
 
+type AdjuntoT = { tipo: "imagen" | "video" | "audio" | "documento" | "sticker" | "enlace"; url: string; nombre?: string };
+
+// Muestra el adjunto de un mensaje: foto, sticker, video, nota de voz, PDF/archivo o enlace.
+function Adjunto({ adj }: { adj?: AdjuntoT }) {
+  const [falla, setFalla] = useState(false);
+  if (!adj?.url) return null;
+  const abrir = () => window.open(adj.url, "_blank", "noopener");
+  const link = "mb-1 flex items-center gap-1.5 rounded-md bg-black/25 px-2.5 py-2 text-[13px] text-[#53bdeb] underline-offset-2 hover:underline";
+  if (falla) {
+    return <a href={adj.url} target="_blank" rel="noopener noreferrer" className={link}>📎 Abrir archivo</a>;
+  }
+  if (adj.tipo === "imagen" || adj.tipo === "sticker") {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={adj.url} alt={adj.tipo} loading="lazy" onError={() => setFalla(true)} onClick={abrir}
+        className={adj.tipo === "sticker" ? "mb-1 h-28 w-28 cursor-pointer object-contain" : "mb-1 max-h-56 w-full cursor-pointer rounded-md object-cover"} />
+    );
+  }
+  if (adj.tipo === "video") {
+    return <video src={adj.url} controls preload="metadata" playsInline onError={() => setFalla(true)} className="mb-1 max-h-64 w-full rounded-md bg-black" />;
+  }
+  if (adj.tipo === "audio") {
+    return <audio src={adj.url} controls preload="none" onError={() => setFalla(true)} className="mb-1 w-60 max-w-full" />;
+  }
+  if (adj.tipo === "documento") {
+    return (
+      <a href={adj.url} target="_blank" rel="noopener noreferrer" className={link}>
+        📄 <span className="truncate">{adj.nombre || "Documento"}</span>
+      </a>
+    );
+  }
+  return (
+    <a href={adj.url} target="_blank" rel="noopener noreferrer" className={link}>
+      🔗 <span className="truncate">{adj.nombre || adj.url}</span>
+    </a>
+  );
+}
+
+// Texto del mensaje con los enlaces (http/https/www) clicables.
+function TextoConEnlaces({ texto }: { texto: string }) {
+  if (!texto) return null;
+  const partes = texto.split(/((?:https?:\/\/|www\.)[^\s<>"]+)/gi);
+  return (
+    <>
+      {partes.map((p, i) =>
+        /^(https?:\/\/|www\.)/i.test(p) ? (
+          <a key={i} href={p.startsWith("www.") ? "https://" + p : p} target="_blank" rel="noopener noreferrer"
+            className="break-all text-[#53bdeb] underline">{p}</a>
+        ) : (
+          <span key={i}>{p}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 function mapReal(list: Array<Record<string, unknown>>): Item[] {
   return list.map((c) => ({
     id: "r:" + c.id,
@@ -51,6 +107,7 @@ function mapReal(list: Array<Record<string, unknown>>): Item[] {
       at: m.at,
       text: m.text,
       img: m.img,
+      adj: (m as unknown as { adj?: unknown }).adj,
       sender: m.sender === "coleccionista" ? "coleccionista" : m.sender === "equipo" ? "maestro" : "lana",
     })),
     real: true,
@@ -113,16 +170,32 @@ export default function OmniInbox() {
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Conversaciones REALES de WhatsApp (se refrescan solas)
+  // Conversaciones REALES: se guardan aquí y cada consulta trae SOLO lo que cambió
+  // (?since=…). Antes se bajaba todo cada 20 s y eso agotó la base de datos.
+  const rawRef = useRef<Map<string, Record<string, unknown>>>(new Map());
+  const sinceRef = useRef<string>("");
+  const mergeRaw = useCallback((list: Array<Record<string, unknown>>, full = false) => {
+    if (full) rawRef.current = new Map();
+    for (const c of list) rawRef.current.set(String(c.id), c);
+    const todos = [...rawRef.current.values()].sort((a, b) => +new Date(String(b.lastAt)) - +new Date(String(a.lastAt)));
+    setReal(mapReal(todos));
+  }, []);
+
   useEffect(() => {
     let on = true;
     async function loadReal() {
+      // con la pestaña oculta no se consulta nada (ahorra datos); al volver, se pone al día
+      if (document.visibilityState === "hidden") return;
       // cada bandeja carga por su lado: si /api/convos falla, los comentarios igual llegan
       try {
-        const r = await fetch("/api/convos");
+        const q = sinceRef.current ? "?since=" + encodeURIComponent(sinceRef.current) : "";
+        const r = await fetch("/api/convos" + q);
         if (r.ok) {
           const d = await r.json();
-          if (on) setReal(mapReal(d.convos || []));
+          if (on) {
+            mergeRaw(d.convos || [], !!d.full);
+            if (d.now) sinceRef.current = d.now;
+          }
         }
       } catch {}
       try {
@@ -135,8 +208,10 @@ export default function OmniInbox() {
     }
     loadReal();
     const t = setInterval(loadReal, 20000);
-    return () => { on = false; clearInterval(t); };
-  }, []);
+    const alVolver = () => { if (document.visibilityState === "visible") loadReal(); };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => { on = false; clearInterval(t); document.removeEventListener("visibilitychange", alVolver); };
+  }, [mergeRaw]);
 
   const all: Item[] = [...real, ...(convos as Item[])];
   const selected = all.find((c) => c.id === selectedId) ?? all[0];
@@ -192,7 +267,7 @@ export default function OmniInbox() {
             setDraft(enviado);
             alert(d.error || "No se pudo enviar por WhatsApp");
           } else if (d.convos) {
-            setReal(mapReal(d.convos as Array<Record<string, unknown>>)); // el estado del servidor manda
+            mergeRaw(d.convos as Array<Record<string, unknown>>); // el estado del servidor manda
           }
         })
         .catch(() => { deshacer(); setDraft(enviado); alert("Error de conexión"); })
@@ -245,7 +320,7 @@ export default function OmniInbox() {
         if (!r.ok) alert(d.error || "No se pudo enviar la plantilla");
         else {
           setTplOpen(false);
-          if (d.convos) setReal(mapReal(d.convos));
+          if (d.convos) mergeRaw(d.convos);
         }
       })
       .catch(() => alert("Error de conexión"))
@@ -284,7 +359,7 @@ export default function OmniInbox() {
       if (draft.trim()) fd.append("caption", draft.trim());
       const r = await fetch("/api/convos", { method: "POST", body: fd });
       const d = await r.json();
-      if (r.ok) { setReal(mapReal(d.convos || [])); setDraft(""); }
+      if (r.ok) { mergeRaw(d.convos || []); setDraft(""); }
       else alert(d.error || "No se pudo enviar la imagen");
     } finally {
       setSending(false);
@@ -579,7 +654,8 @@ export default function OmniInbox() {
                       onClick={() => window.open((m as Message & { img?: string }).img, "_blank")}
                     />
                   )}
-                  {m.text}
+                  <Adjunto adj={(m as Message & { adj?: AdjuntoT }).adj} />
+                  <TextoConEnlaces texto={m.text} />
                   <span className="ml-2 align-bottom text-[9px] text-white/40">
                     {timeOf(m.at)}
                   </span>

@@ -1,26 +1,43 @@
-// Capa de almacenamiento dual: Neon/Postgres si hay DATABASE_URL, si no archivo JSON.
-// Cada "key" (content, users) se guarda como un blob JSONB en la tabla app_data,
-// o como data/<key>.json en disco. Misma API en ambos modos.
+// Capa de almacenamiento: Supabase si hay SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY,
+// si no, archivos JSON en data/ (para probar en local sin tocar producción).
+//
+// Supabase (dic-2026, reemplaza a Neon): se habla con su API REST (PostgREST) con
+// fetch, sin dependencias. Tablas en supabase/schema.sql:
+//   kv      → datos pequeños por clave (content, users, leads, citas, flujos…)
+//   convos  → una fila por conversación (ver lib/convos.ts)
+//   media   → fotos de los chats, aparte (ver /api/media/[id])
 
 import { promises as fs } from "fs";
 import path from "path";
 
-const url = process.env.DATABASE_URL;
+const SB_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
-type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, unknown>[]>;
-let sqlPromise: Promise<Sql> | null = null;
+export const usingSupabase = !!(SB_URL && SB_KEY);
 
-async function getSql(): Promise<Sql> {
-  if (!sqlPromise) {
-    sqlPromise = (async () => {
-      const { neon } = await import("@neondatabase/serverless");
-      const s = neon(url!) as unknown as Sql;
-      await s`CREATE TABLE IF NOT EXISTS app_data (key text PRIMARY KEY, value jsonb NOT NULL)`;
-      return s;
-    })();
-  }
-  return sqlPromise;
+// Llamada a la API REST de Supabase. Lanza error si la respuesta no es 2xx.
+export async function sb<T = unknown>(
+  ruta: string,
+  init: { method?: string; body?: unknown; prefer?: string } = {},
+): Promise<T> {
+  const r = await fetch(`${SB_URL}/rest/v1/${ruta}`, {
+    method: init.method || "GET",
+    headers: {
+      apikey: SB_KEY,
+      // llave secreta nueva (sb_secret_…) va solo en apikey; la antigua service_role es un JWT
+      ...(SB_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${SB_KEY}` } : {}),
+      "Content-Type": "application/json",
+      ...(init.prefer ? { Prefer: init.prefer } : {}),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+  });
+  if (!r.ok) throw new Error(`Supabase ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const txt = await r.text();
+  return (txt ? JSON.parse(txt) : null) as T;
 }
+
+const enc = encodeURIComponent;
 
 function fileFor(key: string) {
   return path.join(process.cwd(), "data", key + ".json");
@@ -32,11 +49,11 @@ async function saveFile(key: string, value: unknown) {
 }
 
 export async function loadJSON<T>(key: string, seed: T): Promise<T> {
-  if (url) {
-    const s = await getSql();
-    const rows = await s`SELECT value FROM app_data WHERE key = ${key}`;
-    if (rows.length) return rows[0].value as T;
-    await s`INSERT INTO app_data (key, value) VALUES (${key}, ${JSON.stringify(seed)}::jsonb) ON CONFLICT (key) DO NOTHING`;
+  if (usingSupabase) {
+    const rows = await sb<{ value: T }[]>(`kv?key=eq.${enc(key)}&select=value`);
+    if (rows.length) return rows[0].value;
+    // primera vez: siembra el valor inicial (si otro proceso ya lo hizo, no lo pisa)
+    await sb("kv", { method: "POST", body: { key, value: seed }, prefer: "resolution=ignore-duplicates" });
     return seed;
   }
   try {
@@ -48,13 +65,13 @@ export async function loadJSON<T>(key: string, seed: T): Promise<T> {
 }
 
 export async function saveJSON<T>(key: string, value: T): Promise<void> {
-  if (url) {
-    const s = await getSql();
-    await s`INSERT INTO app_data (key, value) VALUES (${key}, ${JSON.stringify(value)}::jsonb)
-            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  if (usingSupabase) {
+    await sb("kv", {
+      method: "POST",
+      body: { key, value, updated_at: new Date().toISOString() },
+      prefer: "resolution=merge-duplicates,return=minimal",
+    });
     return;
   }
   await saveFile(key, value);
 }
-
-export const usingNeon = !!url;
