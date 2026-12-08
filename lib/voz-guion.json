@@ -1,0 +1,56 @@
+{
+  "version": "2.0",
+  "saludos": {
+    "alejandro": "Bienvenido, Alejandro. Iniciando Last Rules OS.",
+    "chato": "Bienvenido, Chato. Iniciando Last Rules OS.",
+    "jose": "Bienvenido, José. Iniciando Last Rules OS.",
+    "fabian": "Bienvenido, Fabián. Iniciando Last Rules OS.",
+    "juan": "Bienvenido, Juan. Iniciando Last Rules OS.",
+    "general": "Bienvenido. Iniciando Last Rules OS."
+  },
+  "pasos": [
+    "Sistema de mensajes: activo.",
+    "Ana, asesora comercial: en línea.",
+    "NOVA, inteligencia del sistema: operativa.",
+    "CRM y reservas: sincronizados.",
+    "Agenda de los tatuadores: cargada.",
+    "Sitio web: en vivo."
+  ],
+  "final": "Todos los sistemas arriba. Sistema Telaraña: activo. Todo funcionando. Bienvenido al Templo.",
+  "novedades": {
+    "intro": "Atención, equipo. Llegó Last Rules OS versión dos punto cero. Esto es lo nuevo.",
+    "items": [
+      {
+        "titulo": "Nueva base de datos",
+        "detalle": "Más rápida, más estable y sin cortes.",
+        "voz": "Estrenamos base de datos: más rápida, más estable y sin cortes."
+      },
+      {
+        "titulo": "Fotos, videos, audios y PDF en el chat",
+        "detalle": "Se ven dentro del chat, quedan guardados para siempre y se pueden descargar.",
+        "voz": "Ahora las fotos, videos, notas de voz y documentos se ven dentro del chat, quedan guardados para siempre, y los puedes descargar con un toque."
+      },
+      {
+        "titulo": "Copias de seguridad en Google Drive",
+        "detalle": "Cada semana, automáticas. La información del estudio no se pierde.",
+        "voz": "Copias de seguridad automáticas en Google Drive. La información del estudio está protegida."
+      },
+      {
+        "titulo": "Sesión estable",
+        "detalle": "Entras una vez y el sistema ya no te saca.",
+        "voz": "Entras una vez, y el sistema ya no te saca."
+      },
+      {
+        "titulo": "Nueva bienvenida en WhatsApp",
+        "detalle": "Cada cliente nuevo recibe el saludo oficial de Last Rules.",
+        "voz": "Cada cliente nuevo recibe el saludo oficial de Last Rules, con el horario de atención."
+      },
+      {
+        "titulo": "Nueva voz del sistema",
+        "detalle": "La que estás escuchando.",
+        "voz": "Y una voz nueva para el sistema. Sí, la que estás escuchando."
+      }
+    ],
+    "cierre": "Last Rules OS dos punto cero. Hecho por PRODY-G STUDIOS. A tatuar."
+  }
+}

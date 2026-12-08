@@ -7,91 +7,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Power, Check } from "lucide-react";
 import { Logo } from "./Logo";
 
-const PASOS = [
-  "Sistema de mensajes: activo",
-  "Ana, asesora comercial: en línea",
-  "NOVA, inteligencia del sistema: operativa",
-  "CRM y reservas: sincronizados",
-  "Agenda de los tatuadores: cargada",
-  "Sitio web: en vivo",
-];
+import guion from "@/lib/voz-guion.json";
+import { iniciarMusica, decir, claveSaludo } from "@/lib/voz";
 
-const FINAL = "Todos los sistemas se encuentran arriba. Sistema Telaraña: activo. Todo funcionando. Bienvenido al Templo.";
-
-// Una voz de España (es-ES) solo se usa si el dispositivo no tiene ninguna latina.
-const VOCES_LATINAS = ["salome", "dalia", "paloma", "sabina", "paulina", "elena", "camila", "francisca", "google español de estados unidos"];
-
-function pickVoice(): SpeechSynthesisVoice | null {
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  const latinas = voices.filter((x) => /^es[-_]/i.test(x.lang || "") && !/^es[-_]es$/i.test(x.lang || ""));
-  for (const n of VOCES_LATINAS) {
-    const v = latinas.find((x) => x.name.toLowerCase().includes(n));
-    if (v) return v;
-  }
-  return latinas[0] || voices.find((x) => x.lang?.toLowerCase().startsWith("es")) || null;
-}
-
-// Chrome entrega las voces de forma asíncrona.
-function vocesListas(): Promise<void> {
-  return new Promise((resolve) => {
-    const s = window.speechSynthesis;
-    if (!s || s.getVoices().length) return resolve();
-    s.addEventListener("voiceschanged", () => resolve(), { once: true });
-    setTimeout(resolve, 1500);
-  });
-}
-
-// GainNode y no audio.volume: en iPhone audio.volume se ignora.
-const MUSICA = "/sounds/boot.mp3";
-const VOLUMEN_MUSICA = 0.2;
-
-function iniciarMusica(): { detener: (ms: number) => void } | null {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return null;
-    const audio = new Audio(MUSICA);
-    const ctx = new Ctx();
-    const gain = ctx.createGain();
-    ctx.createMediaElementSource(audio).connect(gain).connect(ctx.destination);
-    gain.gain.setValueAtTime(0, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(VOLUMEN_MUSICA, ctx.currentTime + 1.5);
-    audio.play().catch(() => {});
-    let detenida = false;
-    return {
-      detener: (ms: number) => {
-        if (detenida) return;
-        detenida = true;
-        const t = ctx.currentTime;
-        gain.gain.cancelScheduledValues(t);
-        gain.gain.setValueAtTime(gain.gain.value, t);
-        gain.gain.linearRampToValueAtTime(0, t + ms / 1000);
-        setTimeout(() => { audio.pause(); ctx.close().catch(() => {}); }, ms + 100);
-      },
-    };
-  } catch {
-    return null;
-  }
-}
-
-function speak(text: string): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      const u = new SpeechSynthesisUtterance(text);
-      const v = pickVoice();
-      if (v) u.voice = v;
-      u.lang = v?.lang || "es-US";
-      u.rate = 1.02;
-      u.pitch = 1.05;
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
-      window.speechSynthesis.speak(u);
-      // respaldo por si onend nunca dispara
-      setTimeout(resolve, Math.max(2500, text.length * 90));
-    } catch {
-      resolve();
-    }
-  });
-}
+const PASOS = guion.pasos.map((p) => p.replace(/.$/, ""));
 
 export default function BootSequence({ userName, onDone }: { userName: string; onDone: () => void }) {
   const [fase, setFase] = useState<"off" | "corriendo" | "final">("off");
@@ -115,8 +34,14 @@ export default function BootSequence({ userName, onDone }: { userName: string; o
   // precarga las voces (algunos navegadores las cargan async); al salir, silencia la música
   useEffect(() => {
     try { window.speechSynthesis?.getVoices?.(); } catch {}
+    // precarga los audios de la voz para que no haya pausas entre frases
+    for (const c of [claveSaludo(userName), ...PASOS.map((_, i) => `paso-${i + 1}`), "final"]) {
+      const l = document.createElement("link");
+      l.rel = "prefetch"; l.href = `/voz/${c}.mp3`; l.as = "audio";
+      document.head.appendChild(l);
+    }
     return () => musica.current?.detener(0);
-  }, []);
+  }, [userName]);
 
   async function encender() {
     if (corriendo.current) return;
@@ -124,15 +49,16 @@ export default function BootSequence({ userName, onDone }: { userName: string; o
     // debe arrancar dentro del clic: los navegadores bloquean audio sin interacción
     musica.current = iniciarMusica();
     setFase("corriendo");
-    await vocesListas();
-    const nombre = (userName || "").split(" ")[0];
-    await speak(`Bienvenido${nombre ? ", " + nombre : ""}. Iniciando Last Rules O Ese.`);
+    const m = musica.current;
+    const clave = claveSaludo(userName);
+    const saludos = guion.saludos as Record<string, string>;
+    await decir(clave, saludos[clave.replace("saludo-", "")] || saludos.general, m);
     for (let i = 0; i < PASOS.length; i++) {
       setHechos(i + 1);
-      await speak(PASOS[i]);
+      await decir(`paso-${i + 1}`, guion.pasos[i], m);
     }
     setFase("final");
-    await speak(FINAL);
+    await decir("final", guion.final, m);
     musica.current?.detener(1300);
     setTimeout(onDone, 1400);
   }

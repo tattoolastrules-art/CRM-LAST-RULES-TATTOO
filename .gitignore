@@ -62,3 +62,4 @@ next-env.d.ts
 /.fb.tmp
 /.fb-sys.tmp
 respaldos/
+scripts/voz-muestras/
