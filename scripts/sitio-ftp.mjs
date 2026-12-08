@@ -22,7 +22,11 @@ try {
   if (accion === "bajar") {
     const dir = `respaldos/sitio/${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
     await mkdir(dir, { recursive: true });
-    for (const f of archivos) { await c.downloadTo(`${dir}/${f}`, f); console.log("bajado", f, "→", dir); }
+    for (const f of archivos) {
+      await mkdir(`${dir}/${f}`.replace(/\/[^/]+$/, ""), { recursive: true });
+      await c.downloadTo(`${dir}/${f}`, f);
+      console.log("bajado", f, "→", dir);
+    }
   } else if (accion === "subir") {
     for (const f of archivos) { await c.uploadFrom(`site/${f}`, f); console.log("subido", f); }
   } else console.log("uso: bajar|subir archivos…");
