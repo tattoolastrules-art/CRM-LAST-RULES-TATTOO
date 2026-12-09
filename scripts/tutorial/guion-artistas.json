@@ -1,0 +1,52 @@
+[
+  {
+    "id": "01-intro",
+    "titulo": "Bienvenido al equipo",
+    "texto": "Hola, bienvenido al equipo de Last Rules Tattoo. Este tutorial es para los artistas y para quienes atienden los chats de los clientes. Ojo: una cosa es el CRM, esta aplicación interna en app punto last rules tattoo punto com, donde trabajamos. Y otra cosa es la página web, last rules tattoo punto com, la que ven los clientes."
+  },
+  {
+    "id": "02-entrar",
+    "titulo": "Entrar y el menú",
+    "texto": "Entras con el correo y la contraseña que te da el administrador. Abajo está el menú de módulos. Los que más vas a usar son Omnicanal, CRM, Reservas y Agenda. Arriba, en Avisos, activas las notificaciones en tu celular para enterarte de cada mensaje nuevo."
+  },
+  {
+    "id": "03-omni",
+    "titulo": "Omnicanal: todos los chats",
+    "texto": "Omnicanal es tu bandeja de trabajo. Aquí llegan juntos los mensajes de WhatsApp, Instagram y Facebook. Arriba filtras por canal. Cada chat te dice de dónde llegó el cliente, por ejemplo de la página web o de un anuncio, y quién del equipo lo está atendiendo."
+  },
+  {
+    "id": "04-chat",
+    "titulo": "Tomar el chat y responder",
+    "texto": "Regla número uno: antes de responder, toca Tomar chat. Así el equipo sabe que ese cliente es tuyo y nadie le responde encima. Cuando termines, lo sueltas. Cada mensaje muestra el nombre de quien lo escribió. Si necesitas ayuda, Ana te sugiere la respuesta, y también puedes enviar fotos del portafolio."
+  },
+  {
+    "id": "05-ana",
+    "titulo": "Ana: modo IA y modo manual",
+    "texto": "Ana es la inteligencia artificial del estudio. Este botón te dice en qué modo estamos. En modo IA, Ana responde sola todos los mensajes. En modo manual, Ana solo saluda a los clientes nuevos y el resto lo responden ustedes desde Omnicanal. El modo solo lo cambia el administrador."
+  },
+  {
+    "id": "06-ventana",
+    "titulo": "La ventana de 24 horas",
+    "texto": "Regla número dos: en WhatsApp puedes escribir libre solo durante las veinticuatro horas siguientes al último mensaje del cliente. Arriba ves cuánto tiempo queda. Si la ventana se cierra, solo se puede retomar con una plantilla aprobada, y las plantillas cuestan. Por eso, responde siempre a tiempo."
+  },
+  {
+    "id": "07-crm",
+    "titulo": "CRM: en qué va cada cliente",
+    "texto": "En CRM ves en qué etapa va cada cliente: nuevo, calificando, cotizado, asesoría, agendando, abono y cerrado. Toca una etapa para filtrar, y con el buscador encuentras a cualquier cliente. La etapa avanza sola cuando actualizas su reserva."
+  },
+  {
+    "id": "08-reservas",
+    "titulo": "Reservas",
+    "texto": "En Reservas llegan las solicitudes que los clientes llenan en la página web, con su nombre, teléfono y la idea del tatuaje. Cuando hables con el cliente, cambia el estado: contactado, agendado o descartado. Asigna el tatuador, deja una nota, elige fecha y hora, y con Agendar la cita queda en el calendario."
+  },
+  {
+    "id": "09-agenda",
+    "titulo": "Tu agenda",
+    "texto": "En Agenda ves la semana de citas. Toca tu nombre para ver solo las tuyas. Cada cita muestra el cliente, el tatuaje, la hora, y si el abono ya está pagado o pendiente. En Seguimientos ves a qué clientes hay que escribirles después de la sesión."
+  },
+  {
+    "id": "10-reglas",
+    "titulo": "Las reglas de oro",
+    "texto": "Las reglas de oro. Uno: toma el chat antes de responder. Dos: responde rápido, siempre dentro de las veinticuatro horas. Tres: no confirmes precios ni fechas sin hablar con el tatuador. Cuatro: actualiza el estado de cada reserva. Cinco: trata a cada cliente con amabilidad y buena energía. Y seis: si algo falla, avísale al administrador. Bienvenido, a romperla."
+  }
+]

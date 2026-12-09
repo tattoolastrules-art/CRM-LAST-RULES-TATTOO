@@ -4,7 +4,10 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { abrir, espera, BASE } from "./cdp.mjs";
 
-const DUR = JSON.parse(readFileSync("tutorial-video/voz/duraciones.json", "utf8"));
+const TUT = process.env.TUT || "";
+const V = TUT ? "-" + TUT : "";
+const DUR = JSON.parse(readFileSync(`tutorial-video/voz${V}/duraciones.json`, "utf8"));
+const QUIEN = TUT === "artistas" ? "jose@lastrulestattoo.com" : "alejandro@lastrulestattoo.com";
 const SITIO = "file:///" + path.resolve("site/index.html").replace(/\\/g, "/");
 
 // Anillo dorado que señala sin hacer clic
@@ -51,7 +54,7 @@ const escribirEtiqueta = async (b, etiqueta, texto) => {
   }
 };
 
-const tarjeta = (b, html) => b.js(`(() => { document.getElementById('lr-tarjeta')?.remove(); if (!${JSON.stringify(html)}) return 1;
+const tarjeta = (b, html) => b.js(`(() => { const ya = document.getElementById('lr-tarjeta'); if (ya && ${JSON.stringify(html)}) { ya.innerHTML = ${JSON.stringify(html)}; return 1; } ya?.remove(); if (!${JSON.stringify(html)}) return 1;
   const d = document.createElement('div'); d.id = 'lr-tarjeta';
   d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(8,11,18,.94);color:#efe9dc;font-family:system-ui,Segoe UI,sans-serif;display:flex;flex-direction:column;justify-content:center;padding:28px;gap:14px;opacity:0;transition:opacity .6s';
   d.innerHTML = ${JSON.stringify(html)}; document.body.appendChild(d); setTimeout(() => d.style.opacity = '1', 30); return 1; })()`);
@@ -139,18 +142,77 @@ const ESCENAS = {
   },
 };
 
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(ESCENAS);
+const ARTISTAS = {
+  "01-intro": async (b, t) => {
+    await b.ir(BASE + "/os");
+    await t(12); await b.ir(SITIO); await espera(1200); await b.tocar("Solo necesarias"); await b.desplazar(500);
+    await t(17); await b.desplazar(700);
+    await t(19.5); await b.ir(BASE + "/os"); await espera(800);
+    await b.escribir("Correo", QUIEN);
+  },
+  "02-entrar": async (b, t) => {
+    await t(4);
+    for (const m of ["Omnicanal", "CRM", "Reservas", "Agenda"]) { await senalar(b, m); await espera(1300); }
+    await t(12); await senalar(b, "Avisos"); await t(15); await senalar(b, "Avisos");
+  },
+  "03-omni": async (b, t) => {
+    await b.tocar("Omnicanal"); await t(4);
+    await b.tocar("WhatsApp"); await t(6.5); await b.tocar("Instagram"); await t(8); await b.tocar("Todos");
+    await t(10); await senalar(b, "📍", {}); await t(14); await senalar(b, "👤");
+  },
+  "04-chat": async (b, t) => {
+    await b.tocar("Omnicanal"); await espera(900); await b.tocar("Valentina"); await t(2.5); await senalar(b, "Tomar chat"); await t(5); await b.tocar("Tomar chat");
+    await t(10); await senalar(b, "Soltar"); await t(12); await b.tocar("Volver"); await espera(600); await b.tocar("Camilo");
+    await t(13.5); await senalar(b, "Alejandro", { n: 1 }); await t(16); await senalar(b, "Ana sugiere la respuesta"); await t(18.5); await senalar(b, "Adjuntar foto");
+  },
+  "05-ana": async (b, t) => {
+    await b.tocar("Omnicanal"); await t(3.5);
+    for (const k of [0, 1, 2]) { if (await senalar(b, "Modo IA")) break; if (await senalar(b, "Manual")) break; await espera(300); }
+    await t(7); await senalar(b, "Modo IA"); await t(10.5); await senalar(b, "Manual"); await t(15); await senalar(b, "Modo IA");
+  },
+  "06-ventana": async (b, t) => {
+    await b.tocar("Omnicanal"); await espera(900); await b.tocar("Camilo");
+    await t(2); await senalar(b, "ventana"); await t(8); await senalar(b, "ventana"); await t(10.5); await b.tocar("Plantillas"); await t(15); await b.desplazar(350);
+  },
+  "07-crm": async (b, t) => {
+    await b.tocar("CRM"); await t(2); await b.desplazar(300); await t(6); await b.desplazar(300);
+    await t(9); await b.tocar("Cotizado"); await t(11.5); await b.tocar("Cotizado");
+    await t(12.5); await b.escribir("Buscar lead", "Valentina");
+  },
+  "08-reservas": async (b, t) => {
+    await b.tocar("Reservas"); await t(3); await senalar(b, "León realista", {}); await t(8.5);
+    await elegir(b, 0, "contactado"); await t(10.5); await elegir(b, 0, "agendado");
+    await t(13); await elegir(b, 1, "José Méndez"); await t(14.5);
+    await b.escribir("Nota", "Pidió cita para el sábado"); await t(17); await senalar(b, "Agendar");
+  },
+  "09-agenda": async (b, t) => {
+    await b.tocar("Agenda"); await t(2.5); await b.tocar("José Méndez"); await t(6);
+    await senalar(b, "abono ✓", {}); await t(9); await senalar(b, "abono ✓", {}); await t(12); await b.tocar("Seguimientos");
+  },
+  "10-reglas": async (b, t) => {
+    await b.tocar("Omnicanal"); await t(1);
+    const reglas = ["Toma el chat antes de responder", "Responde rápido, dentro de las 24 horas", "No confirmes precios ni fechas sin el tatuador", "Actualiza el estado de cada reserva", "Amabilidad y buena energía con cada cliente", "Si algo falla, avísale al administrador"];
+    const html = (n) => `<div style="color:#C5A059;font-size:13px;letter-spacing:.2em;font-weight:700">LAST RULES OS 2.0</div><div style="font-size:26px;font-weight:800;margin-bottom:8px">Las reglas de oro</div>` +
+      reglas.map((r, i) => `<div style="display:flex;gap:12px;align-items:flex-start;font-size:17px;line-height:1.35;opacity:${i < n ? 1 : 0.18};transition:opacity .4s"><span style="flex:none;width:28px;height:28px;border-radius:50%;background:#C5A059;color:#0b0f17;font-weight:800;display:grid;place-items:center">${i + 1}</span><span>${r}</span></div>`).join("");
+    const marcas = [1.5, 4.5, 8.5, 12.5, 16, 20];
+    for (let i = 0; i < reglas.length; i++) { await t(marcas[i]); await tarjeta(b, html(i + 1)); }
+    await t(25); await tarjeta(b, `<div style="text-align:center"><div style="color:#C5A059;font-size:14px;letter-spacing:.25em;font-weight:700">LAST RULES OS 2.0</div><div style="font-size:34px;font-weight:900;margin:10px 0">¡Bienvenido al equipo!</div><div style="opacity:.6;font-size:13px">Hecho por PRODY-G STUDIOS</div></div>`);
+  },
+};
+const LISTA = TUT === "artistas" ? ARTISTAS : ESCENAS;
+const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(LISTA);
 const b = await abrir({ ancho: 390, alto: 844, puerto: 9341 });
 try {
   // Estado de partida: sesión de Alejandro, salvo la primera escena (pantalla de entrada)
   await b.ir(BASE + "/os");
   for (const id of ids) {
     const dur = DUR[id];
-    const dir = `tutorial-video/cuadros/${id}`;
+    const dir = `tutorial-video/cuadros${V}/${id}`;
     rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
     if (id === "01-intro") { await b.js(`fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})}).then(()=>1)`);
       await b.ir(BASE + "/os"); }
-    else if (!(await b.js(`!!document.querySelector('nav, [class*=menu]') && !location.pathname.includes('login') && !!document.body.innerText.includes('Omnicanal')`))) await b.entrar();
+    else if (id === "02-entrar") { await b.entrar(QUIEN); }
+    else if (!(await b.js(`!!document.querySelector('nav, [class*=menu]') && !location.pathname.includes('login') && !!document.body.innerText.includes('Omnicanal')`))) await b.entrar(QUIEN);
     const cuadros = [];
     let t0 = null;
     const alCuadro = async (p) => {
@@ -168,7 +230,7 @@ try {
     // Fuerza un primer cuadro aunque la pantalla no cambie
     await b.js(`document.body.style.outline='1px solid transparent'; requestAnimationFrame(()=>document.body.style.outline=''); 1`);
     await b.js(`document.querySelectorAll('button[aria-label=Cerrar]').forEach(x => x.click()); 1`);
-    try { await ESCENAS[id](b, hasta); } catch (e) { console.warn(id, "error:", e.message); }
+    try { await LISTA[id](b, hasta); } catch (e) { console.warn(id, "error:", e.message); }
     await hasta(dur);
     await b.send("Page.stopScreencast");
     b._escena = null;

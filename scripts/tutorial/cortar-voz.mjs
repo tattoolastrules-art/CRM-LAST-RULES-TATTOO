@@ -3,9 +3,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const FF = "tools/ffmpeg-8.1.1-essentials_build/bin/ffmpeg.exe";
-const guion = JSON.parse(readFileSync("scripts/tutorial/guion.json", "utf8"));
-const tandas = [[0, 5], [5, 10], [10, 14]];
-const DIR = "tutorial-video/voz";
+const V = process.env.TUT ? "-" + process.env.TUT : "";
+const guion = JSON.parse(readFileSync(`scripts/tutorial/guion${V}.json`, "utf8"));
+const tandas = V ? [[0, 5], [5, 10]] : [[0, 5], [5, 10], [10, 14]];
+const DIR = `tutorial-video/voz${V}`;
 mkdirSync(DIR + "/escenas", { recursive: true });
 
 const duraciones = {};
