@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
 import { verifySession } from "@/lib/auth";
-import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts, asignarConvo } from "@/lib/convos";
+import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts, asignarConvo, actualizarChat, type Convo } from "@/lib/convos";
+import { getLeads, updateLead } from "@/lib/leads";
 import { sendWhatsAppText, sendWhatsAppImage, uploadWhatsAppMedia, waConfigured, sendWhatsAppTemplate } from "@/lib/whatsapp";
 import { sendMetaDM } from "@/lib/meta-send";
-import { plantillaWa, paramsPlantilla, textoPlantilla } from "@/lib/plantillas-wa";
+import { plantillaWa, paramsPlantilla, textoPlantilla, campoFaltante } from "@/lib/plantillas-wa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,26 @@ export async function GET(req: Request) {
   const since = new URL(req.url).searchParams.get("since") || undefined;
   const { convos, now } = await getConvosSince(since);
   return Response.json({ convos, now, full: !since, waReady: waConfigured() });
+}
+
+// El lead de Reservas (mismo contacto y canal) refleja el estado del chat.
+async function sincronizarLead(c: Convo) {
+  const leads = await getLeads();
+  const lead = leads.find((l) => l.contacto === c.id && l.origen === c.canal);
+  if (!lead) return;
+  const estado =
+    c.bandeja === "descartado" || c.etapa === "perdido" ? "descartado"
+    : ["asesoria", "agendando", "abono", "cerrado"].includes(c.etapa || "") ? "agendado"
+    : ["calificando", "cotizado"].includes(c.etapa || "") ? "contactado"
+    : lead.estado;
+  const f = c.ficha || {};
+  await updateLead(lead.id, {
+    estado,
+    ...(f.presupuesto ? { presupuesto: f.presupuesto } : {}),
+    ...(f.maestro ? { maestro: f.maestro } : {}),
+    ...(f.fechaCita ? { fechaCita: f.fechaCita } : {}),
+    ...(f.notas ? { notas: f.notas } : {}),
+  });
 }
 
 // Respuesta de los envíos: solo el chat que cambió (la bandeja lo mezcla).
@@ -77,15 +98,31 @@ export async function POST(req: Request) {
       const nombre = (convo?.nombre || "").split(" ")[0] || "🖤";
       const p = plantillaWa(String(b.template));
       if (!p) return Response.json({ error: "plantilla desconocida" }, { status: 400 });
-      const texto = String(b.texto || "").replace(/\s+/g, " ").trim();
-      if (p.campo && !texto) return Response.json({ error: `escribe: ${p.campo.etiqueta.toLowerCase()}` }, { status: 400 });
-      const params = paramsPlantilla(p, nombre, texto);
-      const textoChat = textoPlantilla(p, nombre, params[1] || "");
+      // textos: uno por campo ({{2}}, {{3}}…). «texto» suelto queda por compatibilidad.
+      const extras: string[] = Array.isArray(b.textos) ? b.textos.map((t: unknown) => String(t ?? "")) : [String(b.texto || "")];
+      const falta = campoFaltante(p, extras);
+      if (falta) return Response.json({ error: `escribe: ${falta.etiqueta.toLowerCase()}` }, { status: 400 });
+      const params = paramsPlantilla(p, nombre, extras);
+      const textoChat = textoPlantilla(p, nombre, params.slice(1));
       await sendWhatsAppTemplate(String(b.contacto), p.nombre, params);
       const c = await addConvoMsg(String(b.contacto), "", "equipo", textoChat, undefined, undefined, undefined, undefined, yo);
       return Response.json(unChat(c));
     } catch (e) {
       return Response.json({ error: (e as Error).message }, { status: 500 });
+    }
+  }
+  // Etapa, temperatura, archivar / descartar y ficha del cliente.
+  if (b.action === "ficha" && b.contacto) {
+    try {
+      const c = await actualizarChat(String(b.contacto), {
+        etapa: b.etapa, temperatura: b.temperatura, bandeja: b.bandeja, motivo: b.motivo, ficha: b.ficha,
+      }, ses.name || ses.email);
+      if (!c) return Response.json({ error: "chat no encontrado" }, { status: 404 });
+      // el lead del CRM (Reservas) sigue al chat: estado y datos clave de la ficha
+      await sincronizarLead(c).catch(() => {});
+      return Response.json(unChat(c));
+    } catch (e) {
+      return Response.json({ error: (e as Error).message }, { status: 400 });
     }
   }
   // Tomar / soltar el chat. Soltar el de otra persona solo lo puede un administrador.

@@ -48,7 +48,7 @@ export async function POST() {
         nombre: p.nombre,
         categoria: p.categoria,
         cuerpo: p.cuerpo,
-        ejemplos: p.campo ? ["Laura", p.campo.ejemplo] : ["Laura"],
+        ejemplos: ["Laura", ...(p.campos || []).map((c) => c.ejemplo)],
       });
       resultado.push({ nombre: p.nombre, ok: true, detalle: r.status });
     } catch (e) {

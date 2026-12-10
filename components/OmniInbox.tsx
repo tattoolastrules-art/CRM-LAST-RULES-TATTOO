@@ -12,9 +12,18 @@ import {
   Camera,
   ThumbsUp,
   MessageCircleMore,
+  Archive,
+  ArchiveRestore,
+  Ban,
+  ClipboardList,
+  X,
 } from "lucide-react";
 import type { Conversation, Channel, Message } from "@/lib/types";
-import { PLANTILLAS_WA, plantillaWa, textoPlantilla } from "@/lib/plantillas-wa";
+import { PLANTILLAS_WA, plantillaWa, textoPlantilla, campoFaltante } from "@/lib/plantillas-wa";
+import {
+  ETAPAS, TEMPERATURAS, MOTIVOS_DESCARTE, CAMPOS_FICHA, etapaDe, temperaturaDe,
+  type Temperatura, type Bandeja, type FichaCliente, type CambioChat,
+} from "@/lib/ficha-chat";
 
 type EstadoTpl = { status: string; motivo?: string };
 const ESTADO_TPL: Record<string, [string, string]> = {
@@ -27,7 +36,14 @@ const ESTADO_TPL: Record<string, [string, string]> = {
   NO_CREADA: ["Sin enviar a Meta", "text-[#8696a0]"],
 };
 
-type Item = Conversation & { real?: boolean };
+type Item = Conversation & {
+  real?: boolean;
+  temperatura?: Temperatura;
+  bandeja?: Bandeja;
+  motivoDescarte?: string;
+  ficha?: FichaCliente;
+  historial?: CambioChat[];
+};
 const EMOJIS = ["🖤", "🤍", "✨", "👑", "😊", "🙌", "🔥", "🙏"];
 
 // Reduce la imagen en el navegador antes de enviarla por WhatsApp
@@ -132,8 +148,13 @@ function mapReal(list: Array<Record<string, unknown>>): Item[] {
     id: "r:" + c.id,
     contact: { name: (c.nombre as string) || (c.id as string), avatarHue: c.canal === "instagram" ? 330 : c.canal === "facebook" ? 215 : 150 },
     channel: ((c.canal as Channel) || "whatsapp") as Channel,
-    stage: "nuevo",
-    idea: "",
+    stage: (c.etapa as Conversation["stage"]) || "nuevo",
+    temperatura: (c.temperatura as Temperatura) || undefined,
+    bandeja: (c.bandeja as Bandeja) || undefined,
+    motivoDescarte: (c.motivoDescarte as string) || undefined,
+    ficha: (c.ficha as FichaCliente) || undefined,
+    historial: (c.historial as CambioChat[]) || undefined,
+    idea: ((c.ficha as FichaCliente | undefined)?.idea) || "",
     unread: !!c.unread,
     lastAt: c.lastAt as string,
     fuente: (c.fuente as string) || undefined,
@@ -194,12 +215,26 @@ export default function OmniInbox() {
   const [query, setQuery] = useState("");
   const [chFilter, setChFilter] = useState<Channel | "all">("all");
   const [mobileChat, setMobileChat] = useState(false); // en celular: lista ↔ chat
+  const [vista, setVista] = useState<Bandeja>("activo"); // Chats / Archivados / Descartados
+  const [tempFiltro, setTempFiltro] = useState<Temperatura | "">("");
+  const [fichaOpen, setFichaOpen] = useState(false);
+  const [fichaDraft, setFichaDraft] = useState<FichaCliente>({});
+  const [descOpen, setDescOpen] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  // la caja crece con el texto (también al pegar) hasta ~6 líneas; luego hace scroll
+  useEffect(() => {
+    const el = draftRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  }, [draft]);
   const [real, setReal] = useState<Item[]>([]);
   const [sending, setSending] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [tplKind, setTplKind] = useState("lr_seguimiento");
-  const [tplText, setTplText] = useState("");
+  const [tplTexts, setTplTexts] = useState<string[]>([]); // uno por campo de la plantilla
   const [tplEstados, setTplEstados] = useState<Record<string, EstadoTpl>>({});
   const [tplAdmin, setTplAdmin] = useState(false);
   const [tplAviso, setTplAviso] = useState("");
@@ -258,7 +293,8 @@ export default function OmniInbox() {
   }, [mergeRaw]);
 
   const all: Item[] = [...real, ...(convos as Item[])];
-  const selected = all.find((c) => c.id === selectedId) ?? all[0];
+  const bandejaDe = (c: Item): Bandeja => (c.real ? c.bandeja || "activo" : "activo");
+  const selected = all.find((c) => c.id === selectedId) ?? all.find((c) => bandejaDe(c) === vista);
 
   const TABS: { id: Channel | "all"; label: string }[] = [
     { id: "all", label: "Todos" },
@@ -271,7 +307,10 @@ export default function OmniInbox() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [selected?.messages.length, selectedId]);
 
+  const cuenta = (b: Bandeja) => all.filter((c) => bandejaDe(c) === b).length;
   const list = all
+    .filter((c) => bandejaDe(c) === vista)
+    .filter((c) => (tempFiltro ? c.temperatura === tempFiltro : true))
     .filter((c) => (chFilter === "all" ? true : c.channel === chFilter))
     .filter((c) =>
       query
@@ -283,6 +322,9 @@ export default function OmniInbox() {
   function pick(c: Item) {
     setSelectedId(c.id);
     setMobileChat(true);
+    setFichaOpen(false);
+    setDescOpen(false);
+    setMotivo("");
     if (c.real && c.unread) {
       setReal((prev) => prev.map((x) => (x.id === c.id ? { ...x, unread: false } : x)));
       fetch("/api/convos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read", id: c.id.slice(2) }) }).catch(() => {});
@@ -368,6 +410,39 @@ export default function OmniInbox() {
       .catch(() => alert("Error de conexión"));
   }
 
+  // Etapa, temperatura, archivar / descartar y ficha del chat seleccionado
+  function actualizar(patch: Record<string, unknown>, despues?: () => void) {
+    if (!selected?.real) return;
+    fetch("/api/convos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ficha", contacto: selected.id.slice(2), ...patch }),
+    })
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) alert(d.error || "No se pudo guardar");
+        else {
+          if (d.convos) mergeRaw(d.convos);
+          despues?.();
+        }
+      })
+      .catch(() => alert("Error de conexión"));
+  }
+  function abrirFicha() {
+    setFichaDraft(selected?.ficha || {});
+    setFichaOpen(true);
+  }
+  // Al archivar o descartar, el chat sale de la cola: en celular se vuelve a la lista
+  function sacarDeLaCola(patch: Record<string, unknown>) {
+    actualizar(patch, () => {
+      setDescOpen(false);
+      setMotivo("");
+      setFichaOpen(false);
+      setSelectedId("");
+      setMobileChat(false);
+    });
+  }
+
   function cargarPlantillas() {
     fetch("/api/plantillas")
       .then((r) => r.json())
@@ -402,13 +477,13 @@ export default function OmniInbox() {
 
   function sendTemplate() {
     const tpl = plantillaWa(tplKind);
-    if (!selected?.real || !tpl || (tpl.campo && !tplText.trim()) || sending) return;
+    if (!selected?.real || !tpl || campoFaltante(tpl, tplTexts) || sending) return;
     const contacto = selected.id.slice(2);
     setSending(true);
     fetch("/api/convos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "template", contacto, template: tplKind, texto: tplText.trim() }),
+      body: JSON.stringify({ action: "template", contacto, template: tplKind, textos: tplTexts.map((t) => t.trim()) }),
     })
       .then(async (r) => {
         const d = await r.json();
@@ -498,15 +573,13 @@ export default function OmniInbox() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar conversación"
-              className="w-full bg-transparent text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+              className="w-full bg-transparent text-base sm:text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {TABS.map((t) => {
-              const n =
-                t.id === "all"
-                  ? all.length
-                  : all.filter((c) => c.channel === t.id).length;
+              const enVista = all.filter((c) => bandejaDe(c) === vista);
+              const n = t.id === "all" ? enVista.length : enVista.filter((c) => c.channel === t.id).length;
               const active = !showComments && chFilter === t.id;
               return (
                 <button
@@ -538,8 +611,44 @@ export default function OmniInbox() {
               );
             })()}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {([
+              ["activo", "Chats"],
+              ["archivado", "Archivados"],
+              ["descartado", "Descartados"],
+            ] as [Bandeja, string][]).map(([b, label]) => (
+              <button
+                key={b}
+                onClick={() => { setVista(b); setShowComments(false); setMobileChat(false); }}
+                className={`rounded-md px-2 py-1 text-[11px] transition ${vista === b ? "bg-[#2a3942] text-[#e9edef]" : "text-[#8696a0] hover:text-[#e9edef]"}`}
+              >
+                {label} <span className="opacity-60">{cuenta(b)}</span>
+              </button>
+            ))}
+            <span className="ml-auto flex gap-0.5">
+              {TEMPERATURAS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTempFiltro((v) => (v === t.id ? "" : t.id))}
+                  title={"Ver solo " + t.label.toLowerCase()}
+                  className={`rounded-md px-1 py-0.5 text-sm transition ${tempFiltro === t.id ? "bg-[#2a3942]" : tempFiltro ? "opacity-40" : ""}`}
+                >
+                  {t.emoji}
+                </button>
+              ))}
+            </span>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto">
+          {list.length === 0 && (
+            <div className="px-6 py-10 text-center text-xs text-[#8696a0]">
+              {vista === "archivado"
+                ? "No hay chats archivados. Un chat archivado vuelve solo a la cola si el cliente escribe."
+                : vista === "descartado"
+                ? "No hay descartados. Los que descartes (no aplica, spam…) quedan aquí y no vuelven a la cola."
+                : tempFiltro ? "Ningún chat con esa temperatura." : "Sin chats en la cola 🖤"}
+            </div>
+          )}
           {list.map((c) => {
             const last = c.messages[c.messages.length - 1];
             const active = c.id === selectedId;
@@ -577,9 +686,23 @@ export default function OmniInbox() {
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs text-[#8696a0]">
+                      {temperaturaDe(c.temperatura) && <span className="mr-1">{temperaturaDe(c.temperatura)!.emoji}</span>}
                       {last?.sender !== "coleccionista" && "✓ "}
                       {last?.text}
                     </span>
+                    {c.real && c.stage !== "nuevo" && etapaDe(c.stage) && (
+                      <span
+                        className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px]"
+                        style={{ background: etapaDe(c.stage)!.color + "26", color: etapaDe(c.stage)!.color }}
+                      >
+                        {etapaDe(c.stage)!.label.split(" ")[0]}
+                      </span>
+                    )}
+                    {vista === "descartado" && c.motivoDescarte && (
+                      <span className="max-w-[90px] shrink-0 truncate rounded-full bg-[#ef6a6a]/15 px-1.5 py-0.5 text-[9px] text-[#ef6a6a]">
+                        {c.motivoDescarte}
+                      </span>
+                    )}
                     {c.asignado && (
                       <span
                         title={"Lo atiende " + c.asignado.nombre}
@@ -603,7 +726,7 @@ export default function OmniInbox() {
 
       {/* Conversación (estilo WhatsApp) */}
       <div
-        className={`flex-1 flex-col ${mobileChat ? "flex" : "hidden sm:flex"}`}
+        className={`min-w-0 flex-1 flex-col ${mobileChat ? "flex" : "hidden sm:flex"}`}
         style={{
           backgroundImage:
             "radial-gradient(rgba(255,255,255,0.015) 1px, transparent 1px)",
@@ -657,7 +780,7 @@ export default function OmniInbox() {
                           onKeyDown={(e) => { if (e.key === "Enter") commentAction(c.id, "reply", { text: (replyDrafts[c.id] || "").trim() }); }}
                           placeholder={c.hidden ? "Para responder primero dale Mostrar…" : "Responder en público…"}
                           disabled={c.hidden}
-                          className="min-w-0 flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0] disabled:opacity-50"
+                          className="min-w-0 flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-base text-[#e9edef] outline-none placeholder:text-[#8696a0] disabled:opacity-50 sm:text-sm"
                         />
                         <button
                           onClick={() => commentAction(c.id, "reply", { text: (replyDrafts[c.id] || "").trim() })}
@@ -764,7 +887,90 @@ export default function OmniInbox() {
               </div>
             );
           })()}
+          {selected.real && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button onClick={abrirFicha} title="Ficha del cliente" className="rounded-lg p-1.5 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
+                <ClipboardList size={18} />
+              </button>
+              {selected.bandeja === "archivado" || selected.bandeja === "descartado" ? (
+                <button
+                  onClick={() => actualizar({ bandeja: "activo" })}
+                  title={selected.bandeja === "descartado" ? "Recuperar: vuelve a la cola" : "Desarchivar: vuelve a la cola"}
+                  className="rounded-lg p-1.5 text-[#00a884] transition hover:bg-white/5"
+                >
+                  <ArchiveRestore size={18} />
+                </button>
+              ) : (
+                <>
+                  <button onClick={() => sacarDeLaCola({ bandeja: "archivado" })} title="Archivar (vuelve solo si el cliente escribe)" className="rounded-lg p-1.5 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
+                    <Archive size={18} />
+                  </button>
+                  <button onClick={() => setDescOpen((v) => !v)} title="Descartar: no aplica / no califica" className={`rounded-lg p-1.5 transition hover:bg-white/5 ${descOpen ? "text-[#ef6a6a]" : "text-[#8696a0] hover:text-[#ef6a6a]"}`}>
+                    <Ban size={18} />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
+
+        {/* Etapa y temperatura del chat (pipeline) */}
+        {selected.real && (
+          <div className="flex items-center gap-2 overflow-x-auto border-t border-black/30 bg-[#1a252c] px-3 py-1.5 text-[11px] [scrollbar-width:none]">
+            <select
+              value={selected.stage}
+              onChange={(e) => actualizar({ etapa: e.target.value })}
+              title="Etapa en el pipeline"
+              className="shrink-0 rounded-md bg-[#2a3942] px-2 py-1 text-base text-[#e9edef] outline-none sm:text-[11px]"
+              style={{ color: etapaDe(selected.stage)?.color }}
+            >
+              {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+            </select>
+            {TEMPERATURAS.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => actualizar({ temperatura: selected.temperatura === t.id ? null : t.id })}
+                title={t.cuando}
+                className={`shrink-0 rounded-full px-2 py-1 transition ${selected.temperatura === t.id ? "font-medium" : "opacity-50 hover:opacity-100"}`}
+                style={selected.temperatura === t.id ? { background: t.color + "2e", color: t.color } : { color: "#8696a0" }}
+              >
+                {t.emoji} {t.label}
+              </button>
+            ))}
+            {selected.bandeja === "descartado" && (
+              <span className="shrink-0 rounded-full bg-[#ef6a6a]/15 px-2 py-1 text-[#ef6a6a]">Descartado: {selected.motivoDescarte}</span>
+            )}
+            {selected.bandeja === "archivado" && <span className="shrink-0 text-[#8696a0]">📦 Archivado</span>}
+          </div>
+        )}
+        {selected.real && descOpen && selected.bandeja !== "descartado" && (
+          <div className="border-t border-black/30 bg-[#2a1b1f] px-3 py-2.5">
+            <div className="mb-1.5 text-xs text-[#e9edef]">¿Por qué se descarta? Sale de la cola y no vuelve aunque escriba (queda en Descartados).</div>
+            <div className="flex flex-wrap gap-1.5">
+              {MOTIVOS_DESCARTE.map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setMotivo(m)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] transition ${motivo === m ? "bg-[#ef6a6a] text-[#0b141a]" : "bg-[#0b141a] text-[#e9edef]"}`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() => sacarDeLaCola({ bandeja: "descartado", motivo })}
+                disabled={!motivo}
+                className="rounded-lg bg-[#ef6a6a] px-3 py-1.5 text-xs font-medium text-[#0b141a] disabled:opacity-40"
+              >
+                Descartar chat
+              </button>
+              <button onClick={() => { setDescOpen(false); setMotivo(""); }} className="rounded-lg px-3 py-1.5 text-xs text-[#8696a0]">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Mensajes */}
         <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4 sm:px-6">
@@ -806,8 +1012,8 @@ export default function OmniInbox() {
           <div ref={endRef} />
         </div>
 
-        {/* Input estilo WhatsApp */}
-        <div className="bg-[#202c33] px-3 py-2">
+        {/* Input estilo WhatsApp (crece con el texto; en iPhone respeta la barra de inicio) */}
+        <div className="bg-[#202c33] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3">
           {draft && (
             <div className="mb-2 flex justify-end">
               <button
@@ -860,7 +1066,7 @@ export default function OmniInbox() {
                                 return (
                                   <button
                                     key={p.nombre}
-                                    onClick={() => { setTplKind(p.nombre); setTplText(""); }}
+                                    onClick={() => { setTplKind(p.nombre); setTplTexts([]); }}
                                     className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === p.nombre ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"} ${st && st !== "APPROVED" ? "opacity-60" : ""}`}
                                   >
                                     {p.titulo}
@@ -877,22 +1083,33 @@ export default function OmniInbox() {
                         {est === "REJECTED" && tplEstados[tpl.nombre]?.motivo && (
                           <p className="mb-2 text-[11px] text-[#ef6a6a]">Meta la rechazó: {tplEstados[tpl.nombre]?.motivo}</p>
                         )}
-                        {tpl.campo && (
+                        {(tpl.campos || []).map((c, i) => (
                           <input
-                            value={tplText}
-                            onChange={(e) => setTplText(e.target.value)}
-                            maxLength={tpl.campo.max}
-                            placeholder={`${tpl.campo.etiqueta} (ej.: ${tpl.campo.ejemplo})`}
-                            className="mb-2 w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+                            key={`${tpl.nombre}-${i}`}
+                            value={tplTexts[i] || ""}
+                            onChange={(e) =>
+                              setTplTexts((prev) => {
+                                const next = [...prev];
+                                next[i] = e.target.value;
+                                return next;
+                              })
+                            }
+                            maxLength={c.max}
+                            placeholder={`${c.etiqueta} (ej.: ${c.ejemplo})`}
+                            className="mb-2 w-full rounded-lg bg-[#2a3942] px-3 py-2 text-base text-[#e9edef] outline-none placeholder:text-[#8696a0] sm:text-sm"
                           />
-                        )}
+                        ))}
                         <div className="mb-2 rounded-lg border border-[#2a3942] px-2.5 py-1.5 text-xs italic text-[#8696a0]">
-                          {textoPlantilla(tpl, selected.contact.name.split(" ")[0], tplText || (tpl.campo ? "…" : ""))}
+                          {textoPlantilla(
+                            tpl,
+                            selected.contact.name.split(" ")[0],
+                            (tpl.campos || []).map((_, i) => tplTexts[i]?.trim() || "…"),
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             onClick={sendTemplate}
-                            disabled={sending || (!!tpl.campo && !tplText.trim()) || (!!est && !lista)}
+                            disabled={sending || !!campoFaltante(tpl, tplTexts) || (!!est && !lista)}
                             title={est && !lista ? "Meta todavía no aprueba esta plantilla" : ""}
                             className="rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-medium text-[#0b141a] disabled:opacity-40"
                           >
@@ -916,19 +1133,19 @@ export default function OmniInbox() {
               )}
             </div>
           )}
-          <div className="flex items-center gap-2">
+          <div className="flex items-end gap-0.5 sm:gap-2">
             <button
               onClick={suggest}
               disabled={loading}
               title="Ana sugiere la respuesta"
-              className="rounded-full p-1.5 text-gold transition hover:bg-white/5 disabled:opacity-50"
+              className="mb-1 shrink-0 rounded-full p-1.5 text-gold transition hover:bg-white/5 disabled:opacity-50"
             >
               <Sparkles size={20} />
             </button>
-            <button onClick={() => setEmojiOpen((v) => !v)} title="Emojis" className={`rounded-full p-1 transition hover:bg-white/5 ${emojiOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}>
+            <button onClick={() => setEmojiOpen((v) => !v)} title="Emojis" className={`mb-1.5 hidden shrink-0 rounded-full p-1 transition sm:block hover:bg-white/5 ${emojiOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}>
               <Smile size={22} />
             </button>
-            <button onClick={pickFile} title="Adjuntar foto" className="rounded-full p-1 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
+            <button onClick={pickFile} title="Adjuntar foto" className="mb-1.5 shrink-0 rounded-full p-1 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
               <Paperclip size={20} />
             </button>
             <button
@@ -937,24 +1154,37 @@ export default function OmniInbox() {
                 setTplOpen((v) => !v);
               }}
               title="Plantillas: mensajes aprobados para escribir con la ventana de 24h cerrada"
-              className={`rounded-full p-1 transition hover:bg-white/5 ${tplOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}
+              className={`mb-1.5 shrink-0 rounded-full p-1 transition hover:bg-white/5 ${tplOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}
             >
               <FileText size={20} />
             </button>
             <input ref={fileRef} type="file" accept="image/*" onChange={onFile} className="hidden" />
-            <input
+            <textarea
+              ref={draftRef}
+              rows={1}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") send(draft);
+                // computador: Enter envía y Shift+Enter hace salto de línea.
+                // celular/tablet (pantalla táctil): Enter es salto de línea; se envía con la flecha.
+                const tactil = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+                if (e.key === "Enter" && !e.shiftKey && !tactil && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send(draft);
+                }
               }}
-              placeholder={sending ? "Enviando…" : loading ? "Ana está escribiendo…" : selected?.real ? "Escribe (se envía por WhatsApp real)" : "Escribe un mensaje"}
-              className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+              placeholder={
+                sending ? "Enviando…" : loading ? "Ana está escribiendo…"
+                : selected?.real ? (selected.channel === "whatsapp" ? "Escribe por WhatsApp" : selected.channel === "instagram" ? "Escribe por Instagram" : "Escribe por Messenger")
+                : "Escribe un mensaje"
+              }
+              className="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-[#2a3942] px-3 py-2 text-base leading-snug text-[#e9edef] outline-none placeholder:text-[#8696a0] sm:text-sm"
             />
             <button
               onClick={() => send(draft)}
               disabled={!draft.trim() || sending}
-              className="rounded-full bg-[#00a884] p-2 text-[#0b141a] disabled:opacity-40"
+              aria-label="Enviar"
+              className="mb-0.5 shrink-0 rounded-full bg-[#00a884] p-2.5 text-[#0b141a] disabled:opacity-40"
             >
               <Send size={18} />
             </button>
@@ -962,6 +1192,112 @@ export default function OmniInbox() {
         </div>
         </>)}
       </div>
+
+      {/* Ficha técnica del cliente: panel lateral en computador, pantalla completa en celular */}
+      {fichaOpen && selected?.real && (
+        <aside className="fixed inset-0 z-50 flex flex-col bg-[#111b21] pt-[env(safe-area-inset-top)] lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:border-l lg:border-black/40 lg:pt-0">
+          <div className="flex items-center gap-3 bg-[#202c33] px-4 py-3">
+            <ClipboardList size={18} className="text-[#C5A059]" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium text-[#e9edef]">Ficha · {selected.contact.name}</div>
+              <div className="text-[11px] text-[#8696a0]">
+                {CHANNEL_LABELS[selected.channel]} · {selected.id.slice(2)}
+              </div>
+            </div>
+            <button onClick={() => setFichaOpen(false)} aria-label="Cerrar ficha" className="rounded-lg p-1.5 text-[#8696a0] hover:text-[#e9edef]">
+              <X size={20} />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 py-3">
+            {(() => {
+              const msgs = selected.messages;
+              const primero = msgs[0]?.at;
+              const delCliente = msgs.filter((m) => m.sender === "coleccionista").length;
+              const dato = (k: string, v?: string) =>
+                v ? (
+                  <div className="flex justify-between gap-3 py-0.5">
+                    <span className="text-[#8696a0]">{k}</span>
+                    <span className="truncate text-right text-[#e9edef]">{v}</span>
+                  </div>
+                ) : null;
+              return (
+                <div className="mb-3 rounded-xl bg-[#202c33] p-3 text-xs">
+                  {dato("Etapa", etapaDe(selected.stage)?.label)}
+                  {dato("Temperatura", temperaturaDe(selected.temperatura) ? temperaturaDe(selected.temperatura)!.emoji + " " + temperaturaDe(selected.temperatura)!.label : "Sin marcar")}
+                  {dato("Llegó por", selected.fuente?.replace(/ · https?:\/\/\S+/, ""))}
+                  {dato("Lo atiende", selected.asignado?.nombre)}
+                  {dato("Primer mensaje", primero ? new Date(primero).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" }) : undefined)}
+                  {dato("Último mensaje", new Date(selected.lastAt).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" }))}
+                  {dato("Mensajes", `${msgs.length} (${delCliente} del cliente)`)}
+                  {selected.bandeja === "descartado" && dato("Descartado", selected.motivoDescarte)}
+                </div>
+              );
+            })()}
+
+            <div className="space-y-2.5">
+              {CAMPOS_FICHA.map((c) => (
+                <label key={c.k} className="block">
+                  <span className="mb-0.5 block text-[11px] text-[#8696a0]">{c.label}</span>
+                  {c.largo ? (
+                    <textarea
+                      rows={c.k === "notas" ? 3 : 2}
+                      maxLength={c.max}
+                      value={fichaDraft[c.k] || ""}
+                      placeholder={c.ph}
+                      onChange={(e) => setFichaDraft((f) => ({ ...f, [c.k]: e.target.value }))}
+                      className="w-full resize-y rounded-lg bg-[#2a3942] px-3 py-2 text-base text-[#e9edef] outline-none placeholder:text-[#8696a0]/60 sm:text-sm"
+                    />
+                  ) : (
+                    <input
+                      maxLength={c.max}
+                      value={fichaDraft[c.k] || ""}
+                      placeholder={c.ph}
+                      inputMode={c.k === "telefono" || c.k === "edad" ? "tel" : c.k === "correo" ? "email" : undefined}
+                      onChange={(e) => setFichaDraft((f) => ({ ...f, [c.k]: e.target.value }))}
+                      className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-base text-[#e9edef] outline-none placeholder:text-[#8696a0]/60 sm:text-sm"
+                    />
+                  )}
+                </label>
+              ))}
+              <label className="block">
+                <span className="mb-0.5 block text-[11px] text-[#8696a0]">Etiquetas (separadas por coma)</span>
+                <input
+                  value={(fichaDraft.etiquetas || []).join(", ")}
+                  placeholder="VIP, cover-up, referido…"
+                  onChange={(e) => setFichaDraft((f) => ({ ...f, etiquetas: e.target.value.split(",").map((x) => x.trimStart()) }))}
+                  className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-base text-[#e9edef] outline-none placeholder:text-[#8696a0]/60 sm:text-sm"
+                />
+              </label>
+            </div>
+
+            {!!selected.historial?.length && (
+              <div className="mt-4">
+                <div className="mb-1 text-[11px] uppercase tracking-wider text-[#8696a0]">Historial</div>
+                <div className="space-y-1 text-[11px]">
+                  {[...selected.historial].reverse().slice(0, 12).map((h, i) => (
+                    <div key={i} className="flex gap-2 text-[#8696a0]">
+                      <span className="shrink-0">{new Date(h.at).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}</span>
+                      <span className="text-[#e9edef]">{h.cambio}</span>
+                      <span className="ml-auto shrink-0 truncate">{h.por.split(" ")[0]}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="flex gap-2 bg-[#202c33] px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+            <button
+              onClick={() => actualizar({ ficha: fichaDraft }, () => setFichaOpen(false))}
+              className="flex-1 rounded-lg bg-[#00a884] py-2 text-sm font-medium text-[#0b141a]"
+            >
+              Guardar ficha
+            </button>
+            <button onClick={() => setFichaOpen(false)} className="rounded-lg px-4 py-2 text-sm text-[#8696a0]">
+              Cerrar
+            </button>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

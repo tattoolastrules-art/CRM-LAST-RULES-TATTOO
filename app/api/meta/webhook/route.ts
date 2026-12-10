@@ -11,7 +11,7 @@ import { loadJSON, saveJSON } from "@/lib/store";
 // Ids propios (página FB e IG del estudio): sus comentarios/respuestas no se registran (anti-bucle)
 const OWN_IDS = new Set(["797899886739979", "17841466188660965"]);
 import { getSettings, saveSettings } from "@/lib/settings";
-import { addConvoMsg, getConvo, type Adjunto } from "@/lib/convos";
+import { addConvoMsg, addEcho, getConvo, type Adjunto } from "@/lib/convos";
 import { archivarWa, archivarUrl } from "@/lib/archivo";
 import { after } from "next/server";
 import { pushAll } from "@/lib/push";
@@ -141,8 +141,9 @@ interface MetaAttachment {
 interface MetaReferral { source?: string; type?: string; ref?: string; ad_id?: string; ads_context_data?: { ad_title?: string } }
 interface Messaging {
   sender?: { id?: string };
+  recipient?: { id?: string };
   referral?: MetaReferral;
-  message?: { text?: string; is_echo?: boolean; attachments?: MetaAttachment[]; referral?: MetaReferral };
+  message?: { mid?: string; text?: string; is_echo?: boolean; attachments?: MetaAttachment[]; referral?: MetaReferral };
   postback?: { title?: string; payload?: string };
 }
 interface Change { field?: string; value?: Record<string, unknown> }
@@ -225,7 +226,7 @@ function describeWa(m: WaMessage): { label: string; waType: string; mediaId?: st
 }
 
 type Lead = Record<string, unknown> & {
-  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment"; adj?: Adjunto; fuente?: string;
+  waType?: string; mediaId?: string; caption?: string; texto?: string; ibId?: string; kind?: "dm" | "comment" | "echo"; adj?: Adjunto; fuente?: string;
 };
 
 function fuenteMeta(r?: MetaReferral): string | undefined {
@@ -289,9 +290,20 @@ function extractLeads(object: string, entry: Entry | null): Lead[] {
 
   // DM (Instagram / Messenger): texto, adjuntos (foto, sticker, audio, video,
   // archivo, ubicación, compartidos, menciones en historias) o postback de botón.
-  // Los ecos de lo que enviamos nosotros se ignoran.
+  // Los ECOS (lo que envía la cuenta del estudio, p. ej. a mano desde la app de
+  // Instagram) se guardan como mensaje del equipo en el chat del cliente (recipient).
   for (const dm of entry.messaging || []) {
-    if (dm && !dm.message?.is_echo && (dm.message?.text || dm.message?.attachments?.length || dm.postback?.title)) {
+    if (dm?.message?.is_echo) {
+      if (dm.recipient?.id && (dm.message.text || dm.message.attachments?.length)) {
+        const d = describeMeta(dm);
+        out.push({
+          nombre: "", contacto: dm.recipient.id, servicio: plat + " · DM",
+          idea: d.label, origen: object, kind: "echo", waType: d.type, texto: d.texto, metaImg: d.img, adj: d.adj,
+        });
+      }
+      continue;
+    }
+    if (dm && (dm.message?.text || dm.message?.attachments?.length || dm.postback?.title)) {
       const d = describeMeta(dm);
       out.push({
         nombre: plat + " (DM)", contacto: dm.sender?.id || "", servicio: plat + " · DM",
@@ -556,6 +568,18 @@ async function procesarLead(lead: Lead): Promise<void> {
             logFail("whatsapp", e); // si falla el envío no rompemos la recepción, pero sí quedó registrado y avisado
           }
         }
+      } else if (lead.kind === "echo" && lead.contacto) {
+        // Mensaje enviado a mano desde la app de Instagram/Messenger: solo se registra
+        // en el chat (sin push, sin Ana, sin marcar como no leído).
+        const canal = lead.origen === "instagram" ? "instagram" as const : "facebook" as const;
+        const existe = await getConvo(String(lead.contacto)).catch(() => undefined);
+        const nombre = existe?.nombre && existe.nombre !== existe.id
+          ? ""
+          : (await fetchMetaName(String(lead.contacto)).catch(() => "")) || "";
+        const imgUrl = typeof lead.metaImg === "string" && lead.metaImg.startsWith("http") ? await archivarUrl(lead.metaImg) : undefined;
+        const adjEco = lead.adj as Adjunto | undefined;
+        const adj = adjEco && adjEco.tipo !== "enlace" ? { ...adjEco, url: await archivarUrl(adjEco.url) } : adjEco;
+        await addEcho(String(lead.contacto), nombre, canal, String(lead.idea || ""), imgUrl, adj);
       } else if (lead.kind === "dm" && lead.contacto) {
         // DM de Instagram o Messenger: chat en el inbox + push + respuesta de Ana
         const canal = lead.origen === "instagram" ? "instagram" as const : "facebook" as const;

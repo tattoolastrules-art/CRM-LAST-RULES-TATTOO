@@ -8,6 +8,11 @@
 //  - Local sin Supabase: el bloque de siempre en data/convos.json.
 import { randomUUID } from "crypto";
 import { loadJSON, saveJSON, sb, usingSupabase } from "./store";
+import type { Stage } from "./types";
+import {
+  etapaDe, temperaturaDe, limpiarFicha,
+  type Temperatura, type Bandeja, type FichaCliente, type CambioChat,
+} from "./ficha-chat";
 
 export interface ConvoMsg {
   id: string;
@@ -38,6 +43,13 @@ export interface Convo {
   asignado?: Asignado;
   fuente?: string; // de dónde llegó el chat (anuncio, web · Google, Instagram…)
   alert24?: string; // marca del último aviso de "ventana por vencerse" (ts del mensaje que lo disparó)
+  // Pipeline y ficha (lib/ficha-chat.ts)
+  etapa?: Stage;
+  temperatura?: Temperatura;
+  bandeja?: Bandeja; // sin valor = activo
+  motivoDescarte?: string;
+  ficha?: FichaCliente;
+  historial?: CambioChat[]; // últimos cambios de etapa/estado (quién y cuándo)
 }
 
 const MAX_MSGS = 80;
@@ -120,6 +132,30 @@ export async function getConvosSince(since?: string): Promise<{ convos: Convo[];
 
 // ---------- escritura ----------
 
+// Lo que la cuenta del estudio envía A MANO desde la app de Instagram o Messenger
+// llega al webhook como «eco». Se guarda en el chat como mensaje del equipo para que
+// la conversación se vea completa. Para no duplicar: si el mismo texto ya lo mandó
+// el CRM o Ana (o Meta reintenta el mismo eco) en los últimos 10 min, se ignora.
+export async function addEcho(
+  contacto: string,
+  nombre: string,
+  canal: Convo["canal"],
+  text: string,
+  img?: string,
+  adj?: Adjunto,
+): Promise<Convo | undefined> {
+  if (!contacto || (!text && !img && !adj)) return;
+  const c = await readOne(contacto);
+  const limpio = (t: string) => t.replace(/\s+/g, " ").trim();
+  const desde = Date.now() - 10 * 60 * 1000;
+  const repetido = c?.messages.some(
+    (m) => m.sender !== "coleccionista" && +new Date(m.at) >= desde && limpio(m.text) === limpio(text).slice(0, 1500),
+  );
+  if (repetido) return c;
+  const app = canal === "instagram" ? "Instagram" : canal === "facebook" ? "Messenger" : "WhatsApp";
+  return addConvoMsg(contacto, nombre, "equipo", text, img, canal, adj, undefined, { email: "", nombre: "Desde " + app });
+}
+
 export async function addConvoMsg(
   contacto: string,
   nombre: string,
@@ -137,6 +173,22 @@ export async function addConvoMsg(
     id: contacto, nombre: nombre || contacto, canal: canal || "whatsapp", messages: [], lastAt: now, unread: false,
   };
   if (nombre && c.nombre === c.id) c.nombre = nombre;
+  // Si el eco de este mismo envío llegó antes (webhook más rápido que el CRM), se
+  // corrige ese mensaje en vez de duplicarlo.
+  if (sender !== "coleccionista" && text) {
+    const t = String(text).replace(/\s+/g, " ").trim().slice(0, 1500);
+    const desde = Date.now() - 10 * 60 * 1000;
+    const eco = [...c.messages].reverse().find(
+      (m) => m.sender === "equipo" && /^Desde /.test(m.por || "") && +new Date(m.at) >= desde && m.text.replace(/\s+/g, " ").trim() === t,
+    );
+    if (eco && !(sender === "equipo" && /^Desde /.test(por?.nombre || ""))) {
+      eco.sender = sender;
+      if (sender === "equipo" && por?.nombre) eco.por = por.nombre.slice(0, 60);
+      else delete eco.por;
+      await writeOne(c);
+      return c;
+    }
+  }
   const imgRef = img && img.length < 300000 ? await saveMedia(img).catch(() => undefined) : undefined;
   c.messages.push({
     id: "m" + Date.now() + Math.random().toString(36).slice(2, 6),
@@ -166,8 +218,68 @@ export async function addConvoMsg(
   if (fuente && (!c.fuente || /^Anuncio/.test(fuente))) c.fuente = fuente.slice(0, 200);
   c.lastAt = now;
   c.unread = sender === "coleccionista";
+  // como en WhatsApp: un chat archivado vuelve a la cola si el cliente escribe.
+  // Uno DESCARTADO no vuelve (queda en Descartados con su punto de no leído).
+  if (sender === "coleccionista" && c.bandeja === "archivado") delete c.bandeja;
   await writeOne(c);
   await deleteMedia(quitadas);
+  return c;
+}
+
+// Cambia etapa, temperatura, bandeja (archivar / descartar) y ficha de un chat.
+// Cada cambio de estado queda en el historial con quién lo hizo.
+export async function actualizarChat(
+  contacto: string,
+  patch: { etapa?: string; temperatura?: string | null; bandeja?: string; motivo?: string; ficha?: unknown },
+  por: string,
+): Promise<Convo | undefined> {
+  const c = await readOne(contacto);
+  if (!c) return;
+  const now = new Date().toISOString();
+  const cambios: string[] = [];
+  if (patch.etapa !== undefined) {
+    const e = etapaDe(patch.etapa);
+    if (!e) throw new Error("etapa desconocida");
+    if (c.etapa !== e.id) { c.etapa = e.id as Stage; cambios.push("Etapa → " + e.label); }
+  }
+  if (patch.temperatura !== undefined) {
+    const t = patch.temperatura ? temperaturaDe(patch.temperatura) : undefined;
+    if (patch.temperatura && !t) throw new Error("temperatura desconocida");
+    if (c.temperatura !== t?.id) {
+      if (t) c.temperatura = t.id as Temperatura; else delete c.temperatura;
+      cambios.push("Temperatura → " + (t ? t.emoji + " " + t.label : "sin marcar"));
+    }
+  }
+  if (patch.bandeja !== undefined) {
+    const b = patch.bandeja as Bandeja;
+    if (!["activo", "archivado", "descartado"].includes(b)) throw new Error("bandeja desconocida");
+    if (b === "descartado") {
+      const motivo = String(patch.motivo || "").trim().slice(0, 120);
+      if (!motivo) throw new Error("elige el motivo del descarte");
+      c.bandeja = "descartado";
+      c.motivoDescarte = motivo;
+      c.unread = false;
+      cambios.push("Descartado: " + motivo);
+    } else if (b === "archivado") {
+      if (c.bandeja !== "archivado") { c.bandeja = "archivado"; c.unread = false; cambios.push("Archivado"); }
+    } else if (c.bandeja) {
+      cambios.push(c.bandeja === "descartado" ? "Recuperado de descartados" : "Desarchivado");
+      delete c.bandeja;
+      delete c.motivoDescarte;
+    }
+  }
+  if (patch.ficha !== undefined) {
+    const f: FichaCliente = limpiarFicha(patch.ficha);
+    if (JSON.stringify(f) !== JSON.stringify(c.ficha || {})) {
+      c.ficha = f;
+      cambios.push("Ficha actualizada");
+    }
+  }
+  if (cambios.length) {
+    const h: CambioChat[] = cambios.map((cambio) => ({ at: now, por: por.slice(0, 60), cambio }));
+    c.historial = [...(c.historial || []), ...h].slice(-40);
+    await writeOne(c);
+  }
   return c;
 }
 
