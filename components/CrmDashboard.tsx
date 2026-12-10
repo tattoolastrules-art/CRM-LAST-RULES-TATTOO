@@ -27,7 +27,7 @@ function chIcon(ch: Row["channel"], size = 13) {
 const chColor = (ch: Row["channel"]) => (ch === "web" ? "#37C7C0" : CHANNEL_COLOR[ch as Channel]);
 
 const FUNNEL: Stage[] = ["nuevo", "calificando", "cotizado", "asesoria", "agendando", "abono", "cerrado"];
-const ESTADO_STAGE: Record<string, Stage> = { nuevo: "nuevo", contactado: "calificando", agendado: "agendando", descartado: "perdido" };
+const ESTADO_STAGE: Record<string, Stage> = { nuevo: "nuevo", contactado: "calificando", agendado: "agendando", cerrado: "cerrado", descartado: "perdido" };
 
 const timeOf = (iso: string) =>
   new Date(iso).toLocaleString("es-CO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });

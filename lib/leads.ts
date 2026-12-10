@@ -10,6 +10,7 @@ export interface Lead {
   notas: string; maestro: string; fechaCita: string;
   seguimientos?: Record<string, string>; // pasos de seguimiento ya enviados
   fuente?: string; // de dónde llegó: anuncio de Meta, web · Google Ads, Instagram…
+  cerradoEn?: string; // ISO: cuándo pasó a «cerrado» (base de los mensajes post tatuaje)
 }
 
 const s = (v: unknown, n: number) => String(v ?? "").slice(0, n);
@@ -61,7 +62,14 @@ export async function upsertLeadByContact(item: Record<string, unknown>): Promis
 export async function updateLead(id: string, patch: Partial<Lead>) {
   const leads = await getLeads();
   const i = leads.findIndex((l) => l.id === id);
-  if (i >= 0) { leads[i] = { ...leads[i], ...patch, id }; await saveJSON("leads", leads); }
+  if (i >= 0) {
+    const antes = leads[i].estado;
+    leads[i] = { ...leads[i], ...patch, id };
+    // Al pasar a «cerrado» se anota la fecha: los mensajes de cuidados cuentan desde ahí
+    // cuando la fecha de la cita no es una fecha válida (en el chat se escribe a mano).
+    if (leads[i].estado === "cerrado" && antes !== "cerrado") leads[i].cerradoEn = new Date().toISOString();
+    await saveJSON("leads", leads);
+  }
   return leads;
 }
 

@@ -8,10 +8,12 @@ export type Stage =
   | "nuevo" // primer contacto
   | "calificando" // dando idea/zona/tamaño
   | "cotizado" // un Maestro devolvió valor
+  | "seguimiento_interes" // le interesa pero aún no decide: retomar más adelante
   | "asesoria" // agendó asesoría gratis
   | "agendando" // eligiendo fecha
   | "abono" // pendiente/recibido abono
   | "cerrado" // sesión confirmada
+  | "seguimiento_post" // ya se tatuó: cuidados, sanación, retoque y próximo tatuaje
   | "perdido"; // se enfrió / no concretó
 
 export type Sender = "coleccionista" | "lana" | "maestro";
@@ -80,10 +82,12 @@ export const STAGE_LABELS: Record<Stage, string> = {
   nuevo: "Nuevo",
   calificando: "Calificando",
   cotizado: "Cotizado",
+  seguimiento_interes: "Seguimiento de interés",
   asesoria: "Asesoría",
   agendando: "Agendando",
   abono: "Abono",
   cerrado: "Cerrado",
+  seguimiento_post: "Seguimiento post tattoo",
   perdido: "Perdido",
 };
 

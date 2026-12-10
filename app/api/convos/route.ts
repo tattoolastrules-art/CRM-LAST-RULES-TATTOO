@@ -32,8 +32,10 @@ async function sincronizarLead(c: Convo) {
   if (!lead) return;
   const estado =
     c.bandeja === "descartado" || c.etapa === "perdido" ? "descartado"
+    // «cerrado» en Reservas activa los mensajes automáticos de cuidados (lib/followups.ts)
+    : c.etapa === "seguimiento_post" ? "cerrado"
     : ["asesoria", "agendando", "abono", "cerrado"].includes(c.etapa || "") ? "agendado"
-    : ["calificando", "cotizado"].includes(c.etapa || "") ? "contactado"
+    : ["calificando", "cotizado", "seguimiento_interes"].includes(c.etapa || "") ? "contactado"
     : lead.estado;
   const f = c.ficha || {};
   await updateLead(lead.id, {

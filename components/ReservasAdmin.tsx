@@ -9,8 +9,9 @@ type Lead = {
   notas?: string; maestro?: string; fechaCita?: string;
 };
 
-const ESTADOS = ["nuevo", "contactado", "agendado", "descartado"];
-const COLOR: Record<string, string> = { nuevo: "#5B8CB7", contactado: "#C5A059", agendado: "#3FB37F", descartado: "#8a8a8a" };
+// «cerrado» = ya se tatuó: el CRM le manda solo los mensajes de cuidados post tatuaje.
+const ESTADOS = ["nuevo", "contactado", "agendado", "cerrado", "descartado"];
+const COLOR: Record<string, string> = { nuevo: "#5B8CB7", contactado: "#C5A059", agendado: "#3FB37F", cerrado: "#5FC9A0", descartado: "#8a8a8a" };
 
 export default function ReservasAdmin() {
   const [leads, setLeads] = useState<Lead[] | null>(null);

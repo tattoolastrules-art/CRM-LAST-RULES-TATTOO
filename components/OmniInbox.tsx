@@ -695,7 +695,7 @@ export default function OmniInbox() {
                         className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px]"
                         style={{ background: etapaDe(c.stage)!.color + "26", color: etapaDe(c.stage)!.color }}
                       >
-                        {etapaDe(c.stage)!.label.split(" ")[0]}
+                        {etapaDe(c.stage)!.corto || etapaDe(c.stage)!.label.split(" ")[0]}
                       </span>
                     )}
                     {vista === "descartado" && c.motivoDescarte && (

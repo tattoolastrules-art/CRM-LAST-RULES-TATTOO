@@ -5,14 +5,17 @@
 
 import type { Stage } from "./types";
 
-export const ETAPAS: { id: Stage; label: string; color: string }[] = [
+// corto = lo que se ve en la etiqueta de la lista de chats (si falta, la primera palabra).
+export const ETAPAS: { id: Stage; label: string; color: string; corto?: string }[] = [
   { id: "nuevo", label: "Nuevo", color: "#8696a0" },
   { id: "calificando", label: "Calificando", color: "#53bdeb" },
   { id: "cotizado", label: "Cotizado", color: "#a78bfa" },
+  { id: "seguimiento_interes", label: "Seguimiento de interés", color: "#f472b6", corto: "Interés" },
   { id: "asesoria", label: "Asesoría", color: "#22d3ee" },
   { id: "agendando", label: "Agendando", color: "#f5a623" },
   { id: "abono", label: "Abono", color: "#C5A059" },
   { id: "cerrado", label: "Cerrado (tatuado)", color: "#00a884" },
+  { id: "seguimiento_post", label: "Seguimiento post tattoo", color: "#34d399", corto: "Post tattoo" },
   { id: "perdido", label: "Perdido", color: "#ef6a6a" },
 ];
 

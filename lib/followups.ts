@@ -122,7 +122,9 @@ export async function runFollowups(): Promise<{ confirmaciones: number; seguimie
 
     // 2) Post-tatuaje: pasos por días desde la sesión (estado cerrado)
     if (lead.estado === "cerrado") {
-      const base = lead.fechaCita ? new Date(lead.fechaCita).getTime() : new Date(lead.fecha).getTime();
+      // fechaCita si es una fecha real; si no (texto libre del chat), cuándo pasó a «cerrado».
+      const cita = lead.fechaCita ? new Date(lead.fechaCita).getTime() : NaN;
+      const base = !isNaN(cita) ? cita : new Date(lead.cerradoEn || lead.fecha).getTime();
       const dias = Math.floor((now - base) / 86400e3);
       for (const step of cfg.steps) {
         // ventana de 2 días para no bombardear si el cron se salta un día

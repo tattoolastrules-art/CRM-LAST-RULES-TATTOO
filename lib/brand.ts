@@ -40,9 +40,11 @@ export const STAGE_COLOR: Record<string, string> = {
   nuevo: "#6B7794",
   calificando: "#5B8CB7",
   cotizado: "#C5A059",
+  seguimiento_interes: "#C77DA8",
   asesoria: "#8E7CC3",
   agendando: "#D8A24A",
   abono: "#E0A33E",
   cerrado: "#3FB37F",
+  seguimiento_post: "#5FC9A0",
   perdido: "#7A6A6A",
 };
