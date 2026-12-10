@@ -25,6 +25,16 @@ export async function GET(req: Request) {
   return Response.json({ convos, now, full: !since, waReady: waConfigured() });
 }
 
+// Horas desde el último mensaje del cliente (para las ventanas de Meta).
+// Sin mensajes del cliente guardados: se toma el chat como viejo si su última actividad lo es.
+function horasDesdeCliente(c: Convo | null | undefined): number | undefined {
+  if (!c) return undefined;
+  const delCliente = (c.messages || []).filter((m) => m.sender === "coleccionista");
+  const ultimo = delCliente[delCliente.length - 1]?.at || c.lastAt;
+  if (!ultimo) return undefined;
+  return (Date.now() - new Date(ultimo).getTime()) / 3_600_000;
+}
+
 // El lead de Reservas (mismo contacto y canal) refleja el estado del chat.
 async function sincronizarLead(c: Convo) {
   const leads = await getLeads();
@@ -81,9 +91,10 @@ export async function POST(req: Request) {
   const b = await req.json();
   if (b.action === "send" && b.contacto && b.text) {
     try {
-      const canal = (await getConvo(String(b.contacto)))?.canal || "whatsapp";
+      const convo = await getConvo(String(b.contacto));
+      const canal = convo?.canal || "whatsapp";
       if (canal === "whatsapp") await sendWhatsAppText(String(b.contacto), String(b.text));
-      else await sendMetaDM(String(b.contacto), String(b.text));
+      else await sendMetaDM(String(b.contacto), String(b.text), horasDesdeCliente(convo));
       const c = await addConvoMsg(String(b.contacto), "", "equipo", String(b.text), undefined, canal, undefined, undefined, yo);
       return Response.json(unChat(c));
     } catch (e) {

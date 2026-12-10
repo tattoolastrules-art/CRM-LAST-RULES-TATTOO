@@ -199,12 +199,13 @@ interface CommentRow {
 }
 
 // Ventana de 24h: cuánto queda para poder responder libre (desde el último mensaje del cliente)
-function ventanaDe(c?: Item): { abierta: boolean; horas: number } | null {
+function ventanaDe(c?: Item): { abierta: boolean; horas: number; horasDesde: number } | null {
   if (!c?.real) return null;
   const lastIn = [...c.messages].reverse().find((m) => m.sender === "coleccionista");
   if (!lastIn) return null;
-  const rest = 24 - (Date.now() - +new Date(lastIn.at)) / 3600e3;
-  return { abierta: rest > 0, horas: Math.max(0, rest) };
+  const horasDesde = (Date.now() - +new Date(lastIn.at)) / 3600e3;
+  const rest = 24 - horasDesde;
+  return { abierta: rest > 0, horas: Math.max(0, rest), horasDesde };
 }
 
 export default function OmniInbox() {
@@ -851,7 +852,13 @@ export default function OmniInbox() {
                     {" "}· ventana {Math.floor(v.horas)}h{v.horas <= 6 ? " ⏳" : ""}
                   </span>
                 ) : (
-                  <span className="text-[#ef6a6a]"> · ventana cerrada{selected.channel === "whatsapp" ? " — usa Plantillas" : ""}</span>
+                  <span className="text-[#ef6a6a]">
+                    {selected.channel === "whatsapp"
+                      ? " · ventana cerrada — usa Plantillas"
+                      : v.horasDesde <= 24 * 7
+                        ? " · ventana de 24 h cerrada — se envía como agente humano (hasta 7 días)"
+                        : " · plazo de Meta vencido (más de 7 días) — respóndele desde la app de Instagram"}
+                  </span>
                 );
               })()}
               {selected.contact.city && (

@@ -33,18 +33,47 @@ async function pageToken(): Promise<string> {
   return envTok;
 }
 
-export async function sendMetaDM(recipientId: string, text: string): Promise<void> {
+// Ventanas de Meta para Instagram y Messenger: respuesta libre hasta 24 h después
+// del último mensaje del cliente; con la etiqueta HUMAN_AGENT, hasta 7 días.
+// Después de eso Meta no deja escribirle por la API (solo desde la app).
+export const HORAS_VENTANA = 24;
+export const HORAS_AGENTE_HUMANO = 24 * 7;
+
+export class VentanaCerradaError extends Error {}
+
+export async function sendMetaDM(recipientId: string, text: string, horasDesdeCliente?: number): Promise<void> {
+  if (horasDesdeCliente !== undefined && horasDesdeCliente > HORAS_AGENTE_HUMANO) {
+    throw new VentanaCerradaError(
+      "Instagram y Messenger solo dejan responder hasta 7 días después del último mensaje del cliente. " +
+        "Este chat ya pasó ese plazo: escríbele desde la app de Instagram o espera a que vuelva a escribir.",
+    );
+  }
+  const etiqueta = horasDesdeCliente !== undefined && horasDesdeCliente > HORAS_VENTANA;
   const token = await pageToken();
   const r = await fetch(`${GRAPH}/${PAGE_ID}/messages?access_token=${encodeURIComponent(token)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       recipient: { id: recipientId },
-      messaging_type: "RESPONSE",
+      ...(etiqueta ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : { messaging_type: "RESPONSE" }),
       message: { text: text.slice(0, 1000) },
     }),
   });
-  if (!r.ok) throw new Error("Meta send: " + (await r.text()).slice(0, 300));
+  if (!r.ok) {
+    const crudo = (await r.text()).slice(0, 300);
+    // 10/2018278 = fuera de la ventana permitida; 551 = la persona no está disponible
+    if (/2018278|outside of allowed window|"code":10\b/.test(crudo)) {
+      throw new VentanaCerradaError(
+        etiqueta
+          ? "Meta no dejó enviar: pasaron más de 24 h desde el último mensaje del cliente y la app aún no tiene aprobado el permiso de «agente humano». Escríbele desde la app de Instagram."
+          : "Meta no dejó enviar: el plazo para responder este chat ya se cerró. Escríbele desde la app de Instagram.",
+      );
+    }
+    if (/"code":551\b|not available/.test(crudo)) {
+      throw new Error("Meta dice que esta persona no está disponible (puede haber bloqueado la cuenta o borrado el chat).");
+    }
+    throw new Error("Meta send: " + crudo);
+  }
 }
 
 // Publica los "ice breakers" (preguntas listas al abrir el chat) en Instagram o
