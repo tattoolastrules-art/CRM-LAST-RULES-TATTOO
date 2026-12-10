@@ -156,6 +156,65 @@ export async function addEcho(
   return addConvoMsg(contacto, nombre, "equipo", text, img, canal, adj, undefined, { email: "", nombre: "Desde " + app });
 }
 
+// Mezcla en un chat el historial leído de Meta (lib/meta-send leerHistorialMeta) sin duplicar:
+// un mensaje ya está si coincide el texto, el lado (cliente o negocio) y la hora con 3 min de margen.
+// No toca "sin leer". Si el chat no existe y crear=true, nace archivado para no llenar la bandeja.
+export async function fusionarHistorial(
+  contacto: string,
+  nombre: string,
+  canal: "instagram" | "facebook",
+  mensajes: { deCliente: boolean; text: string; at: string; adj?: Adjunto }[],
+  crear = false,
+): Promise<{ estado: "sin_chat" | "igual" | "actualizado" | "creado"; nuevos: number }> {
+  if (!contacto || !mensajes.length) return { estado: "igual", nuevos: 0 };
+  let c = await readOne(contacto);
+  let estado: "actualizado" | "creado" = "actualizado";
+  if (!c) {
+    if (!crear) return { estado: "sin_chat", nuevos: 0 };
+    c = { id: contacto, nombre: nombre || contacto, canal, messages: [], lastAt: mensajes[mensajes.length - 1].at, unread: false, bandeja: "archivado" };
+    estado = "creado";
+  }
+  let renombrado = false;
+  if (nombre && c.nombre !== nombre && (c.nombre === c.id || /\(DM\)$/.test(c.nombre))) { c.nombre = nombre; renombrado = true; }
+  const limpio = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 1500);
+  const app = canal === "instagram" ? "Instagram" : "Messenger";
+  let nuevos = 0;
+  for (const m of mensajes) {
+    const t = limpio(m.text);
+    const ts = +new Date(m.at);
+    const ya = c.messages.some(
+      (x) =>
+        (x.sender === "coleccionista") === m.deCliente &&
+        Math.abs(+new Date(x.at) - ts) <= 3 * 60 * 1000 &&
+        (t ? limpio(x.text) === t : !x.text && !!(x.img || x.adj)),
+    );
+    if (ya) continue;
+    c.messages.push({
+      id: "h" + ts.toString(36) + Math.random().toString(36).slice(2, 6),
+      sender: m.deCliente ? "coleccionista" : "equipo",
+      text: t,
+      at: new Date(ts).toISOString(),
+      ...(m.deCliente ? {} : { por: "Desde " + app }),
+      ...(m.adj?.url ? { adj: { tipo: m.adj.tipo, url: String(m.adj.url).slice(0, 2000), ...(m.adj.nombre ? { nombre: String(m.adj.nombre).slice(0, 200) } : {}) } } : {}),
+    });
+    nuevos++;
+  }
+  if (!nuevos && estado === "actualizado") {
+    if (renombrado) await writeOne(c); // al menos el nombre nuevo
+    return { estado: "igual", nuevos: 0 };
+  }
+  c.messages.sort((a, b) => +new Date(a.at) - +new Date(b.at));
+  if (c.messages.length > MAX_MSGS) {
+    const fuera = c.messages.slice(0, c.messages.length - MAX_MSGS);
+    c.messages = c.messages.slice(-MAX_MSGS);
+    await deleteMedia(fuera.map((m) => m.img).filter(Boolean) as string[]).catch(() => {});
+  }
+  const ultimo = c.messages[c.messages.length - 1]?.at;
+  if (ultimo && +new Date(ultimo) > +new Date(c.lastAt)) c.lastAt = ultimo;
+  await writeOne(c);
+  return { estado, nuevos };
+}
+
 export async function addConvoMsg(
   contacto: string,
   nombre: string,

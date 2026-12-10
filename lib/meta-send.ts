@@ -189,3 +189,98 @@ export async function fetchMetaName(senderId: string): Promise<string> {
   }
   return "";
 }
+
+// ── Historial: conversaciones pasadas de Instagram/Messenger (API de conversaciones) ──
+// Meta no reenvía por webhook lo que se escribió antes; esto lo lee para importarlo.
+export interface MsgHistorial {
+  deCliente: boolean;
+  text: string;
+  at: string;
+  adj?: { tipo: "imagen" | "video" | "documento"; url: string; nombre?: string };
+}
+export interface ConvHistorial {
+  contacto: string; // IGSID / PSID del cliente (el mismo id que usa el webhook)
+  nombre: string;
+  mensajes: MsgHistorial[]; // de más viejo a más nuevo
+}
+
+let cuentaIg: string | null = null;
+async function idsDelNegocio(token: string): Promise<Set<string>> {
+  if (cuentaIg === null) {
+    try {
+      const r = await fetch(`${GRAPH}/${PAGE_ID}?fields=instagram_business_account&access_token=${encodeURIComponent(token)}`);
+      const d = (await r.json()) as { instagram_business_account?: { id?: string } };
+      cuentaIg = d.instagram_business_account?.id || "";
+    } catch {
+      cuentaIg = "";
+    }
+  }
+  return new Set([PAGE_ID, cuentaIg].filter(Boolean));
+}
+
+type GraphAdj = {
+  image_data?: { url?: string };
+  video_data?: { url?: string };
+  file_url?: string;
+  name?: string;
+};
+type GraphMsg = {
+  id: string;
+  message?: string;
+  created_time: string;
+  from?: { id?: string };
+  attachments?: { data?: GraphAdj[] };
+};
+type GraphConv = {
+  id: string;
+  participants?: { data?: { id: string; name?: string; username?: string }[] };
+  messages?: { data?: GraphMsg[] };
+};
+
+// Lee una página de conversaciones (por cursor). porPagina pequeño: cada una trae sus mensajes.
+export async function leerHistorialMeta(
+  plataforma: "instagram" | "messenger",
+  despues?: string,
+  porPagina = 10,
+): Promise<{ conversaciones: ConvHistorial[]; siguiente?: string }> {
+  const token = await pageToken();
+  const negocio = await idsDelNegocio(token);
+  const campos =
+    "participants,messages.limit(80){message,created_time,from,attachments{image_data{url},video_data{url},file_url,name}}";
+  const url =
+    `${GRAPH}/${PAGE_ID}/conversations?platform=${plataforma}&limit=${porPagina}` +
+    `&fields=${encodeURIComponent(campos)}&access_token=${encodeURIComponent(token)}` +
+    (despues ? `&after=${encodeURIComponent(despues)}` : "");
+  const r = await fetch(url);
+  const d = (await r.json()) as { data?: GraphConv[]; paging?: { cursors?: { after?: string }; next?: string }; error?: { message?: string } };
+  if (!r.ok || d.error) throw new Error("conversaciones " + plataforma + ": " + (d.error?.message || r.status));
+  const conversaciones: ConvHistorial[] = [];
+  for (const c of d.data || []) {
+    const cliente = (c.participants?.data || []).find((p) => !negocio.has(p.id));
+    if (!cliente) continue;
+    const mensajes: MsgHistorial[] = [];
+    for (const m of [...(c.messages?.data || [])].reverse()) {
+      const a = m.attachments?.data?.[0];
+      const adj: MsgHistorial["adj"] = a?.image_data?.url
+        ? { tipo: "imagen", url: a.image_data.url }
+        : a?.video_data?.url
+          ? { tipo: "video", url: a.video_data.url }
+          : a?.file_url
+            ? { tipo: "documento", url: a.file_url, ...(a.name ? { nombre: a.name } : {}) }
+            : undefined;
+      if (!m.message && !adj) continue;
+      mensajes.push({
+        deCliente: !!m.from?.id && !negocio.has(m.from.id),
+        text: m.message || "",
+        at: new Date(m.created_time).toISOString(),
+        ...(adj ? { adj } : {}),
+      });
+    }
+    conversaciones.push({
+      contacto: cliente.id,
+      nombre: cliente.name || (cliente.username ? "@" + cliente.username : ""),
+      mensajes,
+    });
+  }
+  return { conversaciones, siguiente: d.paging?.next ? d.paging?.cursors?.after : undefined };
+}
