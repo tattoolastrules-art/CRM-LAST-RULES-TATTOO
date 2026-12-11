@@ -43,6 +43,10 @@ export async function POST(req: Request) {
   const rel = "assets/" + folder + "/" + name;
 
   const buf = Buffer.from(await file.arrayBuffer());
+  // Modo de prueba local: no se sube al servidor real; la foto queda en el contenido local
+  if (process.env.LR_LOCAL === "1") {
+    return Response.json({ path: "data:image/jpeg;base64," + buf.toString("base64") });
+  }
   const tmp = path.join(os.tmpdir(), name);
   await fs.writeFile(tmp, buf);
   // Espejo local best-effort (en serverless el FS es de solo lectura)
