@@ -6,10 +6,12 @@
 import crypto from "crypto";
 import { hashPassword } from "./auth";
 import { loadJSON, saveJSON } from "./store";
+import { getRoles } from "./roles";
 
-export type Role = "admin" | "artista" | "tatuador";
+export type Role = string; // «admin», «artista», «tatuador» o el id de un rol creado en la pestaña Roles
 export interface User {
   id: string; email: string; name: string; role: Role; passHash: string; activo: boolean;
+  agendaEmail?: string; // correo de Google al que le llega su agenda (invitación a sus citas)
   maestroId?: string; // para el rol «tatuador»: cuál tatuador del Sitio es (solo ve sus citas)
 }
 
@@ -36,19 +38,21 @@ export async function findByEmail(email: string): Promise<User | undefined> {
 
 export async function upsertUser(item: Partial<User> & { password?: string }) {
   const users = await getUsers();
+  const rolesOk = (await getRoles()).map((r) => r.id);
   const id = item.id || crypto.randomBytes(4).toString("hex");
   const i = users.findIndex((u) => u.id === id);
   const passHash = item.password ? hashPassword(item.password) : undefined;
   const clean = { ...item };
   delete (clean as { password?: string }).password;
   if (i >= 0) {
-    if (clean.role && !["admin", "artista", "tatuador"].includes(String(clean.role))) delete clean.role;
+    if (clean.role && !rolesOk.includes(String(clean.role))) delete clean.role;
     users[i] = { ...users[i], ...clean, id, ...(passHash ? { passHash } : {}) } as User;
   } else {
     users.unshift({
       id, email: item.email || "", name: item.name || "",
-      role: (["admin", "artista", "tatuador"].includes(String(item.role)) ? item.role as Role : "artista"), passHash: passHash || "", activo: item.activo ?? true,
+      role: (rolesOk.includes(String(item.role)) ? String(item.role) : "artista"), passHash: passHash || "", activo: item.activo ?? true,
       ...(item.maestroId ? { maestroId: String(item.maestroId).slice(0, 40) } : {}),
+      ...(item.agendaEmail ? { agendaEmail: String(item.agendaEmail).trim().toLowerCase().slice(0, 120) } : {}),
     });
   }
   await save(users);
@@ -69,5 +73,5 @@ export async function setPassword(id: string, password: string) {
 }
 
 export function publicUser(u: User) {
-  return { id: u.id, email: u.email, name: u.name, role: u.role, activo: u.activo, hasPassword: !!u.passHash, maestroId: u.maestroId || "" };
+  return { id: u.id, email: u.email, name: u.name, role: u.role, activo: u.activo, hasPassword: !!u.passHash, maestroId: u.maestroId || "", agendaEmail: u.agendaEmail || "" };
 }

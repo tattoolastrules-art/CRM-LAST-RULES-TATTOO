@@ -65,8 +65,3 @@ export async function verifySession(token?: string): Promise<Session | null> {
   }
 }
 
-/** Sesión del personal: igual que verifySession pero sin el rol «tatuador», que solo puede usar la Agenda. */
-export async function verifyStaff(token?: string): Promise<Session | null> {
-  const s = await verifySession(token);
-  return s && s.role !== "tatuador" ? s : null;
-}

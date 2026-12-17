@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { getContent, upsert, remove, updateInfo, type Coleccion } from "@/lib/content";
-import { verifyStaff } from "@/lib/auth";
+import { verifyPerm } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const c = await cookies();
-  if (!(await verifyStaff(c.get("lr_session")?.value)))
+  if (!(await verifyPerm("sitio")))
     return Response.json({ error: "no_autorizado" }, { status: 403 });
   const b = await req.json();
   if (b.action === "upsert") return Response.json(await upsert(b.type as Coleccion, b.item));

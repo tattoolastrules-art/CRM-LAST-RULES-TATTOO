@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { findByEmail, setPassword, getUsers } from "@/lib/users";
 import { verifyPassword, signSession, verifySession } from "@/lib/auth";
+import { permisosDe } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export async function GET() {
   if (!s) return NextResponse.json({ user: null });
   const { isOwnerEmail } = await import("@/lib/owner");
   const owner = await isOwnerEmail(s.email);
-  return NextResponse.json({ user: { email: s.email, role: s.role, name: s.name, owner } });
+  return NextResponse.json({ user: { email: s.email, role: s.role, name: s.name, owner, permisos: await permisosDe(s.role) } });
 }
 
 export async function POST(req: Request) {
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
   // owner va también aquí: sin él, el menú «Sistema» no salía hasta recargar la página
   const { isOwnerEmail } = await import("@/lib/owner");
   const owner = await isOwnerEmail(user.email);
-  const r = NextResponse.json({ user: { email: user.email, role: user.role, name: user.name, owner } });
+  const r = NextResponse.json({ user: { email: user.email, role: user.role, name: user.name, owner, permisos: await permisosDe(user.role) } });
   r.cookies.set("lr_session", token, { httpOnly: true, sameSite: "lax", maxAge: WEEK / 1000, path: "/" });
   return r;
 }

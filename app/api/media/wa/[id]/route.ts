@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { verifyStaff } from "@/lib/auth";
+import { verifyPerm } from "@/lib/roles";
 import { leerArchivo, subirArchivo, servir } from "@/lib/archivo";
 
 export const runtime = "nodejs";
@@ -14,7 +14,7 @@ export const maxDuration = 60;
 // ?d=1 → descargar en vez de abrir.
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/media/wa/[id]">) {
   const c = await cookies();
-  if (!(await verifyStaff(c.get("lr_session")?.value))) return new Response("no autorizado", { status: 403 });
+  if (!(await verifyPerm("omni"))) return new Response("no autorizado", { status: 403 });
   const { id } = await ctx.params;
   if (!/^\d{5,40}$/.test(id)) return new Response("no encontrado", { status: 404 });
   const descargar = new URL(req.url).searchParams.get("d") === "1";

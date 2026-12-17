@@ -56,7 +56,7 @@ const THEME_META: Record<Theme, { Icon: typeof Monitor; label: string }> = {
   dark: { Icon: Moon, label: "Oscuro" },
   light: { Icon: Sun, label: "Claro" },
 };
-type AuthUser = { email: string; role: string; name: string; owner?: boolean } | null;
+type AuthUser = { email: string; role: string; name: string; owner?: boolean; permisos?: Record<string, boolean> } | null;
 
 // Cuántas veces vio esta persona la presentación de novedades de la versión actual
 type Vistas = { v: string; novedades: number };
@@ -233,10 +233,10 @@ export default function AppShell() {
   if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); setBooting(false); }} />;
 
   const isAdmin = user.role === "admin";
-  const soloAgenda = user.role === "tatuador"; // el tatuador solo ve la Agenda
   const base = ITEMS.filter((it) => {
-    if (soloAgenda) return it.id === "agenda";
     if (it.id === "usuarios") return isAdmin;
+    // cada rol ve solo los módulos que el administrador le encendió (pestaña Roles)
+    if (!isAdmin && user.permisos && user.permisos[it.id] !== true) return false;
     // módulos apagados por PRODY-G desaparecen para todos menos el dueño
     return user.owner || !mods || mods[it.id] !== false;
   });

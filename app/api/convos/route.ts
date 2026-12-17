@@ -4,6 +4,7 @@ import { getConvo, getConvosSince, addConvoMsg, markConvoRead, checkWindowAlerts
 import { getLeads, updateLead } from "@/lib/leads";
 import { sendWhatsAppText, sendWhatsAppImage, sendWhatsAppMedia, uploadWhatsAppMedia, waConfigured, sendWhatsAppTemplate } from "@/lib/whatsapp";
 import { randomUUID } from "node:crypto";
+import { verifyPerm } from "@/lib/roles";
 import { subirArchivo, urlFirmada } from "@/lib/archivo";
 import { sendMetaDM, sendMetaAttachment } from "@/lib/meta-send";
 import { plantillaWa, paramsPlantilla, textoPlantilla, campoFaltante } from "@/lib/plantillas-wa";
@@ -13,9 +14,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 async function requireSession() {
-  const c = await cookies();
-  const s = await verifySession(c.get("lr_session")?.value);
-  return s && s.role !== "tatuador" ? s : null; // el rol «tatuador» solo ve la Agenda, no los chats
+  return verifyPerm("omni"); // según los permisos del rol (pestaña Roles)
 }
 
 // ?since=<ISO> → solo los chats que cambiaron desde esa marca (la bandeja la

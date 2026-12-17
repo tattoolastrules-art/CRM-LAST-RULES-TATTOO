@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import RolesAdmin from "./RolesAdmin";
 import { Plus, Pencil, Trash2, KeyRound, Save, X, ShieldCheck, Lock } from "lucide-react";
 
-type U = { id: string; email: string; name: string; role: "admin" | "artista" | "tatuador"; activo: boolean; hasPassword: boolean };
-type Draft = { id?: string; name?: string; email?: string; role?: "admin" | "artista" | "tatuador"; activo?: boolean; password?: string; maestroId?: string };
+type U = { id: string; email: string; name: string; role: string; activo: boolean; hasPassword: boolean; maestroId?: string; agendaEmail?: string };
+type Draft = { id?: string; name?: string; email?: string; role?: string; activo?: boolean; password?: string; maestroId?: string; agendaEmail?: string };
 
 export default function UsersAdmin() {
   const [users, setUsers] = useState<U[] | null>(null);
@@ -13,6 +14,11 @@ export default function UsersAdmin() {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [soyOwner, setSoyOwner] = useState(false);
+  const [verRoles, setVerRoles] = useState(false);
+  const [roles, setRoles] = useState<{ id: string; nombre: string }[]>([]);
+  useEffect(() => {
+    if (!verRoles) fetch("/api/roles").then((r) => r.json()).then((d) => setRoles(d.roles || [])).catch(() => {});
+  }, [verRoles]);
 
   async function load() {
     const d = await (await fetch("/api/users")).json();
@@ -49,6 +55,7 @@ export default function UsersAdmin() {
   }
 
   if (!users) return <div className="p-6 text-bone-dim">Cargando…</div>;
+  if (verRoles) return <RolesAdmin onVolver={() => setVerRoles(false)} />;
 
   return (
     <div className="flex h-full flex-col p-5">
@@ -57,9 +64,12 @@ export default function UsersAdmin() {
           <div className="font-display text-lg text-bone">Usuarios y permisos</div>
           <div className="text-[11px] text-bone-dim">Admin = control total · Artista = su portafolio y agenda.</div>
         </div>
+        <div className="flex gap-2">
+        <button onClick={() => setVerRoles(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm text-bone-dim hover:text-bone"><ShieldCheck size={15} /> Roles</button>
         <button onClick={() => { setPwFor(null); setEditing({ role: "artista", activo: true }); }} className="flex items-center gap-1.5 rounded-lg border border-gold/30 bg-gold/10 px-3 py-1.5 text-sm text-gold-soft hover:bg-gold/20">
           <Plus size={15} /> Nuevo usuario
         </button>
+        </div>
       </div>
 
       <div className="grid flex-1 gap-4 overflow-hidden lg:grid-cols-[1fr_340px]">
@@ -78,7 +88,7 @@ export default function UsersAdmin() {
                 </div>
                 <div className="truncate text-[11px] text-bone-dim">{u.email}</div>
               </div>
-              <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-bone-dim">{{ admin: "Administrador", artista: "Atención de chats", tatuador: "Tatuador" }[u.role] || u.role}</span>
+              <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-bone-dim">{roles.find((r) => r.id === u.role)?.nombre || u.role}</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] ${u.hasPassword ? "bg-[#3FB37F]/15 text-[#3FB37F]" : "bg-[#D8A24A]/15 text-[#D8A24A]"}`}>
                 {u.hasPassword ? "activa" : "sin clave"}
               </span>
@@ -107,14 +117,13 @@ export default function UsersAdmin() {
                   <Field label="Nombre" value={editing.name || ""} onChange={(v) => setEditing({ ...editing, name: v })} />
                   <Field label="Correo" value={editing.email || ""} onChange={(v) => setEditing({ ...editing, email: v })} />
                   <label className="block">
-                    <span className="text-[11px] text-bone-dim">Rol</span>
-                    <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as "admin" | "artista" | "tatuador" })}
+                    <span className="text-[11px] text-bone-dim">Rol (los crea y ajusta el administrador en la pestaña Roles)</span>
+                    <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })}
                       className="mt-1 w-full rounded-lg border border-line bg-navy-soft px-3 py-2 text-sm text-bone outline-none focus:border-gold/50">
-                      <option value="admin">Administrador (todo, ve las agendas de todos)</option>
-                      <option value="artista">Atención de chats (chats y reservas, sin usuarios ni claves)</option>
-                      <option value="tatuador">Tatuador (solo ve su agenda)</option>
+                      {roles.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
                     </select>
                   </label>
+                  <Field label="Correo de Google donde le llega su agenda (invitación a sus citas)" value={editing.agendaEmail || ""} onChange={(v) => setEditing({ ...editing, agendaEmail: v })} />
                   {editing.role === "tatuador" && (
                     <label className="block">
                       <span className="text-[11px] text-bone-dim">¿Cuál tatuador es? (solo verá sus citas)</span>

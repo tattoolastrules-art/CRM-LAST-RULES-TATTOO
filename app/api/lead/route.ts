@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { verifySession } from "@/lib/auth";
+import { verifyPerm } from "@/lib/roles";
 import { getLeads, addLead, updateLead, removeLead } from "@/lib/leads";
 import { pushAll } from "@/lib/push";
 import { notifyStudio } from "@/lib/notify";
@@ -31,9 +32,7 @@ export async function POST(req: Request) {
 }
 
 async function requireSession() {
-  const c = await cookies();
-  const s = await verifySession(c.get("lr_session")?.value);
-  return s && s.role !== "tatuador" ? s : null; // el rol «tatuador» solo ve la Agenda
+  return verifyPerm("reservas"); // según los permisos del rol (pestaña Roles)
 }
 
 export async function GET() {

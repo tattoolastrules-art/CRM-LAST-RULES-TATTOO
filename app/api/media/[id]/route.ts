@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { verifyStaff } from "@/lib/auth";
+import { verifyPerm } from "@/lib/roles";
 import { getMedia } from "@/lib/convos";
 
 export const runtime = "nodejs";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // caché y no vuelve a pedirla, así no se gasta transferencia de la base.
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/media/[id]">) {
   const c = await cookies();
-  if (!(await verifyStaff(c.get("lr_session")?.value))) return new Response("no autorizado", { status: 403 });
+  if (!(await verifyPerm("omni"))) return new Response("no autorizado", { status: 403 });
   const { id } = await ctx.params;
   const m = await getMedia(id).catch(() => null);
   if (!m) return new Response("no encontrada", { status: 404 });

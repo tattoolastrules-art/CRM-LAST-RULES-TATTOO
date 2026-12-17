@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { exchangeCode } from "@/lib/google";
 import { verifySession } from "@/lib/auth";
 import { conectarDrive } from "@/lib/respaldo";
-import { guardarConexion } from "@/lib/gcal-equipo";
+import { guardarEstudio } from "@/lib/gcal-estudio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +31,23 @@ export async function GET(req: Request) {
     }
   }
 
+  // Calendario del estudio (lo conecta el administrador con la cuenta Google del estudio)
+  if (state.startsWith("est.")) {
+    const c = await cookies();
+    const s = await verifySession(c.get("lr_session")?.value);
+    if (!code || s?.role !== "admin" || c.get("g_est_state")?.value !== state) return NextResponse.redirect(new URL("/os?estudio=error", url.origin));
+    try {
+      const t = await exchangeCode(code);
+      if (!t.refresh_token) return NextResponse.redirect(new URL("/os?estudio=error", url.origin));
+      await guardarEstudio(t.refresh_token);
+      const r = NextResponse.redirect(new URL("/os?estudio=ok", url.origin));
+      r.cookies.delete("g_est_state");
+      return r;
+    } catch {
+      return NextResponse.redirect(new URL("/os?estudio=error", url.origin));
+    }
+  }
+
   if (!code) {
     return NextResponse.redirect(new URL("/?gcal=error", url.origin));
   }
@@ -44,12 +61,6 @@ export async function GET(req: Request) {
     const tokens = await exchangeCode(code);
     if (tokens.error || !tokens.access_token) {
       return NextResponse.redirect(new URL("/?gcal=error", url.origin));
-    }
-    // Si quien conecta tiene sesión, el permiso se guarda también en el servidor para que el
-    // administrador vea la agenda del equipo (los eventos «Privados» salen solo como «Ocupado»).
-    if (tokens.refresh_token) {
-      const ses = await verifySession((await cookies()).get("lr_session")?.value);
-      if (ses) await guardarConexion(ses.email, ses.name, tokens.refresh_token).catch(() => {});
     }
     const res = NextResponse.redirect(new URL("/?gcal=connected", url.origin));
     res.cookies.delete("g_cal_state");

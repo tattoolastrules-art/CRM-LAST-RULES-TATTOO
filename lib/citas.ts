@@ -13,6 +13,7 @@ export interface Cita {
   tipo: "sesion" | "asesoria";
   abono: boolean;
   estilo: string; // tipo de tatuaje (realismo, fine line, blackwork...)
+  gcalId?: string; // evento en el calendario del estudio (Google)
 }
 
 export async function getCitas(): Promise<Cita[]> {
@@ -35,6 +36,7 @@ export async function upsertCita(item: Partial<Cita>): Promise<Cita[]> {
     estilo: String(item.estilo || "").slice(0, 40),
   };
   const i = citas.findIndex((c) => c.id === id);
+  if (i >= 0 && citas[i].gcalId) clean.gcalId = citas[i].gcalId;
   if (i >= 0) citas[i] = clean;
   else citas.unshift(clean);
   await saveJSON("citas", citas.slice(0, 400));
@@ -45,4 +47,11 @@ export async function removeCita(id: string): Promise<Cita[]> {
   const citas = (await getCitas()).filter((c) => c.id !== id);
   await saveJSON("citas", citas);
   return citas;
+}
+
+/** Guarda el id del evento de Google de una cita. */
+export async function setGcalId(id: string, gcalId: string) {
+  const citas = await getCitas();
+  const c = citas.find((x) => x.id === id);
+  if (c && c.gcalId !== gcalId) { c.gcalId = gcalId; await saveJSON("citas", citas); }
 }
