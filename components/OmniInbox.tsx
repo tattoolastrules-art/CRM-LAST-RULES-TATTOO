@@ -7,6 +7,7 @@ import {
   Smile,
   Paperclip,
   Mic,
+  CalendarPlus,
   Square,
   FileText,
   Send,
@@ -20,6 +21,7 @@ import {
   ClipboardList,
   X,
 } from "lucide-react";
+import AgendarCita from "./AgendarCita";
 import type { Conversation, Channel, Message } from "@/lib/types";
 import { PLANTILLAS_WA, plantillaWa, textoPlantilla, campoFaltante } from "@/lib/plantillas-wa";
 import {
@@ -235,6 +237,7 @@ export default function OmniInbox() {
   }, [draft]);
   const [real, setReal] = useState<Item[]>([]);
   const [sending, setSending] = useState(false);
+  const [agendando, setAgendando] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [tplKind, setTplKind] = useState("lr_seguimiento");
@@ -972,6 +975,9 @@ export default function OmniInbox() {
           })()}
           {selected.real && (
             <div className="flex shrink-0 items-center gap-0.5">
+              <button onClick={() => setAgendando(true)} title="Agendar cita" aria-label="Agendar cita" className="rounded-lg p-1.5 text-[#00a884] transition hover:bg-white/5">
+                <CalendarPlus size={18} />
+              </button>
               <button onClick={abrirFicha} title="Ficha del cliente" className="rounded-lg p-1.5 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
                 <ClipboardList size={18} />
               </button>
@@ -1292,6 +1298,13 @@ export default function OmniInbox() {
       </div>
 
       {/* Ficha técnica del cliente: panel lateral en computador, pantalla completa en celular */}
+      {agendando && selected?.real && (
+        <AgendarCita
+          cliente={selected.contact.name || selected.id.slice(2)}
+          onCerrar={() => setAgendando(false)}
+          onAgendada={(resumen) => { setAgendando(false); actualizar({ etapa: "agendando" }); alert("Cita agendada ✓ " + resumen); }}
+        />
+      )}
       {fichaOpen && selected?.real && (
         <aside className="fixed inset-0 z-50 flex flex-col bg-[#111b21] pt-[env(safe-area-inset-top)] lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:border-l lg:border-black/40 lg:pt-0">
           <div className="flex items-center gap-3 bg-[#202c33] px-4 py-3">

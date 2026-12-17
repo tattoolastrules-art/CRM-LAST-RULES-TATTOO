@@ -7,6 +7,7 @@ import crypto from "crypto";
 import { hashPassword } from "./auth";
 import { loadJSON, saveJSON } from "./store";
 import { getRoles } from "./roles";
+import { getContent } from "./content";
 
 export type Role = string; // «admin», «artista», «tatuador» o el id de un rol creado en la pestaña Roles
 export interface User {
@@ -28,7 +29,31 @@ function save(u: User[]) {
 }
 
 export async function getUsers(): Promise<User[]> {
-  return loadJSON("users", SEED);
+  const users = await loadJSON("users", SEED);
+  if (migrado) return users;
+  migrado = true;
+  return migrarRolesV1(users).catch(() => users);
+}
+
+// Migración única (18-dic-2026, pedido de Chato): solo Yami y Gabriel son «Atención de chats»; todos los
+// demás usuarios que no son administrador pasan a «Tatuador» (solo su agenda) y, si su nombre coincide con
+// un solo tatuador del Sitio, quedan ligados a él. Alejandro puede cambiarlo después en Usuarios.
+let migrado = false;
+const sinTildes = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+async function migrarRolesV1(users: User[]): Promise<User[]> {
+  if (await loadJSON<boolean>("migracion_roles_v1", false)) return users;
+  let tat: { id: string; nombre: string }[] = [];
+  try { tat = ((await getContent()).tatuadores || []) as { id: string; nombre: string }[]; } catch { /* sin Sitio: no se liga */ }
+  const atencion = /yam|gabriel/i;
+  const out = users.map((u) => {
+    if (u.role !== "artista" || atencion.test(sinTildes(u.name + " " + u.email))) return u;
+    const primero = sinTildes(u.name).split(/\s+/)[0] || "";
+    const cand = primero.length > 2 ? tat.filter((x) => sinTildes(x.nombre).includes(primero)) : [];
+    return { ...u, role: "tatuador", ...(cand.length === 1 && !u.maestroId ? { maestroId: cand[0].id } : {}) } as User;
+  });
+  await saveJSON("users", out);
+  await saveJSON("migracion_roles_v1", true);
+  return out;
 }
 
 export async function findByEmail(email: string): Promise<User | undefined> {
