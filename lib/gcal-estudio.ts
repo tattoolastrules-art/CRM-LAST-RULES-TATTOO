@@ -43,6 +43,9 @@ async function acceso(): Promise<{ at: string; calId: string } | null> {
   return { at: t.access_token, calId };
 }
 
+// Los ids de evento de Google solo llevan a-v y 0-9: cualquier otra cosa no se usa en la URL
+const idValido = (id?: string): id is string => !!id && /^[a-v0-9]{5,1024}$/.test(id);
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const horaLocal = (fecha: string, h: number) => `${fecha}T${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60))}:00`;
 
@@ -61,16 +64,16 @@ export async function sincronizarCita(c: Cita, nombreTatuador: string): Promise<
   };
   const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(a.calId)}/events`;
   const h = { Authorization: `Bearer ${a.at}`, "Content-Type": "application/json" };
-  const r = c.gcalId
-    ? await fetch(`${base}/${c.gcalId}?sendUpdates=all`, { method: "PATCH", headers: h, body: JSON.stringify(cuerpo) })
+  const r = idValido(c.gcalId)
+    ? await fetch(`${base}/${encodeURIComponent(c.gcalId)}?sendUpdates=all`, { method: "PATCH", headers: h, body: JSON.stringify(cuerpo) })
     : await fetch(`${base}?sendUpdates=all`, { method: "POST", headers: h, body: JSON.stringify(cuerpo) });
   if (!r.ok) return c.gcalId;
   return ((await r.json()) as { id?: string }).id;
 }
 
 export async function borrarEventoCita(gcalId?: string) {
-  if (!gcalId) return;
+  if (!idValido(gcalId)) return;
   const a = await acceso();
   if (!a) return;
-  await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(a.calId)}/events/${gcalId}?sendUpdates=all`, { method: "DELETE", headers: { Authorization: `Bearer ${a.at}` } });
+  await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(a.calId)}/events/${encodeURIComponent(gcalId)}?sendUpdates=all`, { method: "DELETE", headers: { Authorization: `Bearer ${a.at}` } });
 }
