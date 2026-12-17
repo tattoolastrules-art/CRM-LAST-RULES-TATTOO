@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, KeyRound, Save, X, ShieldCheck, Lock } from "lucide-react";
 
 type U = { id: string; email: string; name: string; role: "admin" | "artista" | "tatuador"; activo: boolean; hasPassword: boolean };
-type Draft = { id?: string; name?: string; email?: string; role?: "admin" | "artista" | "tatuador"; activo?: boolean; password?: string };
+type Draft = { id?: string; name?: string; email?: string; role?: "admin" | "artista" | "tatuador"; activo?: boolean; password?: string; maestroId?: string };
 
 export default function UsersAdmin() {
   const [users, setUsers] = useState<U[] | null>(null);
@@ -18,6 +18,12 @@ export default function UsersAdmin() {
     const d = await (await fetch("/api/users")).json();
     setUsers(d.users || []);
   }
+  const [tatuadores, setTatuadores] = useState<{ id: string; nombre: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/content").then((r) => (r.ok ? r.json() : null))
+      .then((c) => setTatuadores(((c?.tatuadores || []) as { id: string; nombre: string; activo?: boolean }[]).filter((t) => t.activo !== false)))
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     load();
     fetch("/api/auth").then((r) => r.json()).then((d) => setSoyOwner(!!d.user?.owner)).catch(() => {});
@@ -109,6 +115,16 @@ export default function UsersAdmin() {
                       <option value="tatuador">Tatuador (solo ve su agenda)</option>
                     </select>
                   </label>
+                  {editing.role === "tatuador" && (
+                    <label className="block">
+                      <span className="text-[11px] text-bone-dim">¿Cuál tatuador es? (solo verá sus citas)</span>
+                      <select value={editing.maestroId || ""} onChange={(e) => setEditing({ ...editing, maestroId: e.target.value })}
+                        className="mt-1 w-full rounded-lg border border-line bg-navy-soft px-3 py-2 text-sm text-bone outline-none focus:border-gold/50">
+                        <option value="">— elegir —</option>
+                        {tatuadores.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                      </select>
+                    </label>
+                  )}
                   {!editing.id && <Field label="Contraseña (opcional)" type="password" value={editing.password || ""} onChange={(v) => setEditing({ ...editing, password: v })} />}
                   <button onClick={saveUser} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-navy hover:bg-gold-soft"><Save size={15} /> Guardar</button>
                 </div>

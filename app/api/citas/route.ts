@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { verifySession } from "@/lib/auth";
 import { getCitas, upsertCita, removeCita } from "@/lib/citas";
 import { notifyStudio } from "@/lib/notify";
+import { findByEmail } from "@/lib/users";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,13 +12,20 @@ async function requireSession() {
   return verifySession(c.get("lr_session")?.value);
 }
 
+// Administrador y atención de chats ven y editan la agenda de todos; el tatuador solo ve la suya y no edita.
 export async function GET() {
-  if (!(await requireSession())) return Response.json({ error: "no_autorizado" }, { status: 403 });
-  return Response.json({ citas: await getCitas() });
+  const s = await requireSession();
+  if (!s) return Response.json({ error: "no_autorizado" }, { status: 403 });
+  const todas = await getCitas();
+  if (s.role !== "tatuador") return Response.json({ citas: todas });
+  const yo = await findByEmail(s.email);
+  return Response.json({ citas: yo?.maestroId ? todas.filter((c) => c.maestroId === yo.maestroId) : [], soloLectura: true });
 }
 
 export async function POST(req: Request) {
-  if (!(await requireSession())) return Response.json({ error: "no_autorizado" }, { status: 403 });
+  const s = await requireSession();
+  if (!s) return Response.json({ error: "no_autorizado" }, { status: 403 });
+  if (s.role === "tatuador") return Response.json({ error: "El tatuador solo puede ver su agenda; para agendar o cambiar una cita escribe a atención." }, { status: 403 });
   const b = await req.json();
   if (b.action === "upsert" && b.item) {
     const esNueva = !b.item.id;

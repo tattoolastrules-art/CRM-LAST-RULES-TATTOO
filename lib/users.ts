@@ -10,6 +10,7 @@ import { loadJSON, saveJSON } from "./store";
 export type Role = "admin" | "artista" | "tatuador";
 export interface User {
   id: string; email: string; name: string; role: Role; passHash: string; activo: boolean;
+  maestroId?: string; // para el rol «tatuador»: cuál tatuador del Sitio es (solo ve sus citas)
 }
 
 // Sin contraseña al inicio: cada quien la define (el admin en el primer acceso,
@@ -47,6 +48,7 @@ export async function upsertUser(item: Partial<User> & { password?: string }) {
     users.unshift({
       id, email: item.email || "", name: item.name || "",
       role: (["admin", "artista", "tatuador"].includes(String(item.role)) ? item.role as Role : "artista"), passHash: passHash || "", activo: item.activo ?? true,
+      ...(item.maestroId ? { maestroId: String(item.maestroId).slice(0, 40) } : {}),
     });
   }
   await save(users);
@@ -67,5 +69,5 @@ export async function setPassword(id: string, password: string) {
 }
 
 export function publicUser(u: User) {
-  return { id: u.id, email: u.email, name: u.name, role: u.role, activo: u.activo, hasPassword: !!u.passHash };
+  return { id: u.id, email: u.email, name: u.name, role: u.role, activo: u.activo, hasPassword: !!u.passHash, maestroId: u.maestroId || "" };
 }
