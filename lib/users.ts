@@ -1,12 +1,13 @@
 // Usuarios del sistema (login + roles). Almacén JSON data/users.json.
-// Roles: "admin" (Chato — control total) · "artista" (Alejandro, José).
+// Roles: "admin" (control total) · "artista" (atención de chats: sin usuarios ni claves) ·
+// "tatuador" (solo ve la Agenda: no entra a chats, reservas ni nada más).
 // Migrable a Neon después.
 
 import crypto from "crypto";
 import { hashPassword } from "./auth";
 import { loadJSON, saveJSON } from "./store";
 
-export type Role = "admin" | "artista";
+export type Role = "admin" | "artista" | "tatuador";
 export interface User {
   id: string; email: string; name: string; role: Role; passHash: string; activo: boolean;
 }
@@ -40,11 +41,12 @@ export async function upsertUser(item: Partial<User> & { password?: string }) {
   const clean = { ...item };
   delete (clean as { password?: string }).password;
   if (i >= 0) {
+    if (clean.role && !["admin", "artista", "tatuador"].includes(String(clean.role))) delete clean.role;
     users[i] = { ...users[i], ...clean, id, ...(passHash ? { passHash } : {}) } as User;
   } else {
     users.unshift({
       id, email: item.email || "", name: item.name || "",
-      role: (item.role as Role) || "artista", passHash: passHash || "", activo: item.activo ?? true,
+      role: (["admin", "artista", "tatuador"].includes(String(item.role)) ? item.role as Role : "artista"), passHash: passHash || "", activo: item.activo ?? true,
     });
   }
   await save(users);

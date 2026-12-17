@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { exchangeCode } from "@/lib/google";
 import { verifySession } from "@/lib/auth";
 import { conectarDrive } from "@/lib/respaldo";
+import { guardarConexion } from "@/lib/gcal-equipo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,12 @@ export async function GET(req: Request) {
     const tokens = await exchangeCode(code);
     if (tokens.error || !tokens.access_token) {
       return NextResponse.redirect(new URL("/?gcal=error", url.origin));
+    }
+    // Si quien conecta tiene sesión, el permiso se guarda también en el servidor para que el
+    // administrador vea la agenda del equipo (los eventos «Privados» salen solo como «Ocupado»).
+    if (tokens.refresh_token) {
+      const ses = await verifySession((await cookies()).get("lr_session")?.value);
+      if (ses) await guardarConexion(ses.email, ses.name, tokens.refresh_token).catch(() => {});
     }
     const res = NextResponse.redirect(new URL("/?gcal=connected", url.origin));
     res.cookies.set("g_at", tokens.access_token, {

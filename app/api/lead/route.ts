@@ -32,7 +32,8 @@ export async function POST(req: Request) {
 
 async function requireSession() {
   const c = await cookies();
-  return verifySession(c.get("lr_session")?.value);
+  const s = await verifySession(c.get("lr_session")?.value);
+  return s && s.role !== "tatuador" ? s : null; // el rol «tatuador» solo ve la Agenda
 }
 
 export async function GET() {

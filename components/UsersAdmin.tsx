@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, KeyRound, Save, X, ShieldCheck, Lock } from "lucide-react";
 
-type U = { id: string; email: string; name: string; role: "admin" | "artista"; activo: boolean; hasPassword: boolean };
-type Draft = { id?: string; name?: string; email?: string; role?: "admin" | "artista"; activo?: boolean; password?: string };
+type U = { id: string; email: string; name: string; role: "admin" | "artista" | "tatuador"; activo: boolean; hasPassword: boolean };
+type Draft = { id?: string; name?: string; email?: string; role?: "admin" | "artista" | "tatuador"; activo?: boolean; password?: string };
 
 export default function UsersAdmin() {
   const [users, setUsers] = useState<U[] | null>(null);
@@ -72,7 +72,7 @@ export default function UsersAdmin() {
                 </div>
                 <div className="truncate text-[11px] text-bone-dim">{u.email}</div>
               </div>
-              <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-bone-dim">{u.role}</span>
+              <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-bone-dim">{{ admin: "Administrador", artista: "Atención de chats", tatuador: "Tatuador" }[u.role] || u.role}</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] ${u.hasPassword ? "bg-[#3FB37F]/15 text-[#3FB37F]" : "bg-[#D8A24A]/15 text-[#D8A24A]"}`}>
                 {u.hasPassword ? "activa" : "sin clave"}
               </span>
@@ -102,10 +102,11 @@ export default function UsersAdmin() {
                   <Field label="Correo" value={editing.email || ""} onChange={(v) => setEditing({ ...editing, email: v })} />
                   <label className="block">
                     <span className="text-[11px] text-bone-dim">Rol</span>
-                    <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as "admin" | "artista" })}
+                    <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as "admin" | "artista" | "tatuador" })}
                       className="mt-1 w-full rounded-lg border border-line bg-navy-soft px-3 py-2 text-sm text-bone outline-none focus:border-gold/50">
-                      <option value="artista">Artista</option>
-                      <option value="admin">Administrador</option>
+                      <option value="admin">Administrador (todo, ve las agendas de todos)</option>
+                      <option value="artista">Atención de chats (chats y reservas, sin usuarios ni claves)</option>
+                      <option value="tatuador">Tatuador (solo ve su agenda)</option>
                     </select>
                   </label>
                   {!editing.id && <Field label="Contraseña (opcional)" type="password" value={editing.password || ""} onChange={(v) => setEditing({ ...editing, password: v })} />}

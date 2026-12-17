@@ -233,7 +233,9 @@ export default function AppShell() {
   if (booting) return <BootSequence userName={user.name} onDone={() => { sessionStorage.setItem("lr_boot", "1"); setBooting(false); }} />;
 
   const isAdmin = user.role === "admin";
+  const soloAgenda = user.role === "tatuador"; // el tatuador solo ve la Agenda
   const base = ITEMS.filter((it) => {
+    if (soloAgenda) return it.id === "agenda";
     if (it.id === "usuarios") return isAdmin;
     // módulos apagados por PRODY-G desaparecen para todos menos el dueño
     return user.owner || !mods || mods[it.id] !== false;

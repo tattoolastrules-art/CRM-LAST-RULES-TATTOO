@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CalendarPlus, Clock, Check, RefreshCw, Plus, HeartPulse } from "lucide-react";
 import FollowupsPanel from "./FollowupsPanel";
+import AgendaEquipo from "./AgendaEquipo";
 import {
   MAESTROS,
   HOURS,
@@ -180,6 +181,7 @@ export default function Agenda() {
   return (
     <div className="relative flex h-full flex-col p-5">
       {showSeg && <FollowupsPanel onClose={() => setShowSeg(false)} />}
+      <AgendaEquipo />
 
       {/* Modal: nueva cita manual */}
       {showNew && (

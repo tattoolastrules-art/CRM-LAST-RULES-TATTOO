@@ -14,7 +14,8 @@ export const maxDuration = 60;
 
 async function requireSession() {
   const c = await cookies();
-  return verifySession(c.get("lr_session")?.value);
+  const s = await verifySession(c.get("lr_session")?.value);
+  return s && s.role !== "tatuador" ? s : null; // el rol «tatuador» solo ve la Agenda, no los chats
 }
 
 // ?since=<ISO> → solo los chats que cambiaron desde esa marca (la bandeja la
