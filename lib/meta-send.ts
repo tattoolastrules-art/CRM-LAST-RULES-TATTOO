@@ -42,6 +42,20 @@ export const HORAS_AGENTE_HUMANO = 24 * 7;
 export class VentanaCerradaError extends Error {}
 
 export async function sendMetaDM(recipientId: string, text: string, horasDesdeCliente?: number): Promise<void> {
+  return enviarMeta(recipientId, { text: text.slice(0, 1000) }, horasDesdeCliente);
+}
+
+// Foto, audio, video o archivo por Instagram/Messenger: Meta lo descarga desde una dirección pública temporal.
+export async function sendMetaAttachment(
+  recipientId: string,
+  tipo: "image" | "audio" | "video" | "file",
+  url: string,
+  horasDesdeCliente?: number,
+): Promise<void> {
+  return enviarMeta(recipientId, { attachment: { type: tipo, payload: { url, is_reusable: false } } }, horasDesdeCliente);
+}
+
+async function enviarMeta(recipientId: string, message: Record<string, unknown>, horasDesdeCliente?: number): Promise<void> {
   if (horasDesdeCliente !== undefined && horasDesdeCliente > HORAS_AGENTE_HUMANO) {
     throw new VentanaCerradaError(
       "Instagram y Messenger solo dejan responder hasta 7 días después del último mensaje del cliente. " +
@@ -56,7 +70,7 @@ export async function sendMetaDM(recipientId: string, text: string, horasDesdeCl
     body: JSON.stringify({
       recipient: { id: recipientId },
       ...(etiqueta ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : { messaging_type: "RESPONSE" }),
-      message: { text: text.slice(0, 1000) },
+      message,
     }),
   });
   if (!r.ok) {

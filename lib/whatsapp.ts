@@ -29,13 +29,13 @@ export async function fetchMediaBase64(mediaId: string): Promise<{ b64: string; 
 }
 
 // Sube una imagen a Meta y devuelve el media id (para enviarla por WhatsApp)
-export async function uploadWhatsAppMedia(buf: Buffer, mime: string): Promise<string> {
+export async function uploadWhatsAppMedia(buf: Buffer, mime: string, nombre = "foto.jpg"): Promise<string> {
   const token = process.env.WHATSAPP_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_ID;
   if (!token || !phoneId) throw new Error("Falta WHATSAPP_TOKEN / WHATSAPP_PHONE_ID");
   const fd = new FormData();
   fd.append("messaging_product", "whatsapp");
-  fd.append("file", new Blob([new Uint8Array(buf)], { type: mime }), "foto.jpg");
+  fd.append("file", new Blob([new Uint8Array(buf)], { type: mime }), nombre);
   const res = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/media`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
@@ -57,6 +57,29 @@ export async function sendWhatsAppImage(to: string, mediaId: string, caption?: s
     body: JSON.stringify({ messaging_product: "whatsapp", to, type: "image", image: { id: mediaId, ...(caption ? { caption } : {}) } }),
   });
   if (!res.ok) throw new Error("WhatsApp image " + res.status + ": " + (await res.text()));
+  return res.json();
+}
+
+// Envía una nota de voz, un audio, un video o un documento ya subido a Meta (media id).
+export async function sendWhatsAppMedia(
+  to: string,
+  tipo: "audio" | "video" | "document",
+  mediaId: string,
+  opts: { caption?: string; filename?: string } = {},
+) {
+  const token = process.env.WHATSAPP_TOKEN;
+  const phoneId = process.env.WHATSAPP_PHONE_ID;
+  if (!token || !phoneId) throw new Error("Falta WHATSAPP_TOKEN / WHATSAPP_PHONE_ID");
+  const cuerpo =
+    tipo === "audio" ? { id: mediaId } // el audio no admite pie de foto
+    : tipo === "video" ? { id: mediaId, ...(opts.caption ? { caption: opts.caption } : {}) }
+    : { id: mediaId, ...(opts.caption ? { caption: opts.caption } : {}), ...(opts.filename ? { filename: opts.filename } : {}) };
+  const res = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to, type: tipo, [tipo]: cuerpo }),
+  });
+  if (!res.ok) throw new Error(`WhatsApp ${tipo} ${res.status}: ${(await res.text()).slice(0, 300)}`);
   return res.json();
 }
 
@@ -92,6 +115,9 @@ export async function sendWhatsAppTemplate(to: string, name: string, params: str
 let wabaCache = "";
 export async function wabaId(): Promise<string> {
   if (process.env.WHATSAPP_WABA_ID) return process.env.WHATSAPP_WABA_ID;
+  if (wabaCache) return wabaCache;
+  // cuenta de WhatsApp Business de Last Rules Tattoo (es un identificador público, no una clave)
+  if (process.env.WHATSAPP_PHONE_ID) wabaCache = "1051366577319724";
   if (wabaCache) return wabaCache;
   const token = process.env.WHATSAPP_TOKEN;
   if (!token) throw new Error("Falta WHATSAPP_TOKEN");

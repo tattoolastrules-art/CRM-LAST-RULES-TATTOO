@@ -30,7 +30,8 @@ export async function GET() {
   return Response.json({
     admin: s.role === "admin",
     error,
-    plantillas: PLANTILLAS_WA.map((p) => ({ nombre: p.nombre, ...(estados[p.nombre] || { status: "NO_CREADA" }) })),
+    // Si no se pudo leer Meta, el estado es DESCONOCIDA (no se bloquea el envío: Meta rechaza sola la que no esté aprobada).
+    plantillas: PLANTILLAS_WA.map((p) => ({ nombre: p.nombre, ...(estados[p.nombre] || { status: error || !waConfigured() ? "DESCONOCIDA" : "NO_CREADA" }) })),
   });
 }
 

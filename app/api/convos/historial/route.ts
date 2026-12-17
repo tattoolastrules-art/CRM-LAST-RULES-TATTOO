@@ -5,6 +5,7 @@ import { fbConfigured, leerHistorialMeta } from "@/lib/meta-send";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300; // baja y guarda las fotos del historial
 
 // Importa el historial de Instagram/Messenger (lo escrito antes de los ecos del webhook).
 // Solo admin. Va por páginas: cada llamada procesa una tanda y devuelve el cursor siguiente.

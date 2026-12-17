@@ -6,6 +6,8 @@ import {
   Search,
   Smile,
   Paperclip,
+  Mic,
+  Square,
   FileText,
   Send,
   Sparkles,
@@ -34,6 +36,7 @@ const ESTADO_TPL: Record<string, [string, string]> = {
   PAUSED: ["Pausada", "text-[#ef6a6a]"],
   DISABLED: ["Desactivada", "text-[#ef6a6a]"],
   NO_CREADA: ["Sin enviar a Meta", "text-[#8696a0]"],
+  DESCONOCIDA: ["No se pudo leer el estado", "text-[#8696a0]"],
 };
 
 type Item = Conversation & {
@@ -503,16 +506,89 @@ export default function OmniInbox() {
       alert("Los adjuntos funcionan en los chats REALES de WhatsApp 🖤 (este es de demostración)");
       return;
     }
-    if (selected.channel !== "whatsapp") {
-      alert("Por ahora las fotos solo se envían por WhatsApp; en Instagram y Messenger va solo texto 🖤");
+    fileRef.current?.click();
+  }
+
+  // Envía un archivo ya preparado (foto, audio, video o PDF) por el chat abierto
+  async function enviarArchivo(blob: Blob, nombre: string, extra: Record<string, string> = {}) {
+    if (!selected?.real) return;
+    setSending(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", blob, nombre);
+      fd.append("contacto", selected.id.slice(2));
+      for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+      if (draft.trim() && !blob.type.startsWith("audio/")) fd.append("caption", draft.trim());
+      const r = await fetch("/api/convos", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { mergeRaw(d.convos || []); if (!blob.type.startsWith("audio/")) setDraft(""); }
+      else alert(d.error || (r.status === 413 ? "El archivo es muy pesado (máximo 4 MB)" : "No se pudo enviar el archivo"));
+    } catch {
+      alert("No se pudo enviar el archivo. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // Nota de voz: graba con el micrófono y envía al soltar. Formatos que aceptan WhatsApp e Instagram (m4a / ogg).
+  const [grabando, setGrabando] = useState(false);
+  const [segundos, setSegundos] = useState(0);
+  const grabador = useRef<{ rec: MediaRecorder; trozos: Blob[]; stream: MediaStream; cancelar: boolean; timer: ReturnType<typeof setInterval> } | null>(null);
+  async function grabarVoz() {
+    if (!selected?.real) {
+      alert("Las notas de voz funcionan en los chats REALES (este es de demostración)");
       return;
     }
-    fileRef.current?.click();
+    if (grabador.current) return;
+    const tipos = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/ogg;codecs=opus"];
+    const mime = typeof MediaRecorder !== "undefined" ? tipos.find((m) => MediaRecorder.isTypeSupported(m)) : undefined;
+    if (!mime) {
+      alert("Este navegador no graba en un formato que acepte WhatsApp. Usa Chrome o Safari actualizado, o adjunta un audio con el clip 📎.");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      alert("No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones y vuelve a intentar.");
+      return;
+    }
+    const rec = new MediaRecorder(stream, { mimeType: mime });
+    const trozos: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
+    const timer = setInterval(() => setSegundos((s) => s + 1), 1000);
+    const g = { rec, trozos, stream, cancelar: false, timer };
+    grabador.current = g;
+    rec.onstop = () => {
+      clearInterval(g.timer);
+      g.stream.getTracks().forEach((tr) => tr.stop());
+      grabador.current = null;
+      setGrabando(false);
+      setSegundos(0);
+      if (g.cancelar || !g.trozos.length) return;
+      const base = mime.split(";")[0];
+      enviarArchivo(new Blob(g.trozos, { type: base }), base === "audio/mp4" ? "nota.m4a" : "nota.ogg");
+    };
+    setSegundos(0);
+    setGrabando(true);
+    rec.start();
+  }
+  function pararVoz(cancelar = false) {
+    const g = grabador.current;
+    if (!g) return;
+    g.cancelar = cancelar;
+    if (g.rec.state !== "inactive") g.rec.stop();
   }
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     if (!f || !selected?.real) return;
+    if (!f.type.startsWith("image/")) {
+      e.target.value = "";
+      if (f.size > 4 * 1024 * 1024) { alert("El archivo es muy pesado: máximo 4 MB. Para un video más largo, envíalo desde la app."); return; }
+      await enviarArchivo(f, f.name);
+      return;
+    }
     setSending(true);
     try {
       const blob = await resizeImage(f);
@@ -1001,7 +1077,8 @@ export default function OmniInbox() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={(m as Message & { img?: string }).img}
-                      alt="foto"
+                      alt="foto (no se pudo cargar)"
+                      onError={(ev) => { const el = ev.currentTarget; if (!el.dataset.reint) { el.dataset.reint = "1"; el.src = el.src + (el.src.includes("?") ? "&" : "?") + "r=1"; } }}
                       className="mb-1 max-h-56 w-full cursor-pointer rounded-md object-cover"
                       onClick={() => window.open((m as Message & { img?: string }).img, "_blank")}
                     />
@@ -1059,7 +1136,7 @@ export default function OmniInbox() {
                   {(() => {
                     const tpl = plantillaWa(tplKind) || PLANTILLAS_WA[0];
                     const est = tplEstados[tpl.nombre]?.status;
-                    const lista = est === "APPROVED";
+                    const lista = est === "APPROVED" || est === "DESCONOCIDA";
                     const grupos = [...new Set(PLANTILLAS_WA.map((p) => p.grupo))];
                     const faltan = PLANTILLAS_WA.some((p) => (tplEstados[p.nombre]?.status || "NO_CREADA") === "NO_CREADA");
                     return (
@@ -1074,7 +1151,7 @@ export default function OmniInbox() {
                                   <button
                                     key={p.nombre}
                                     onClick={() => { setTplKind(p.nombre); setTplTexts([]); }}
-                                    className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === p.nombre ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"} ${st && st !== "APPROVED" ? "opacity-60" : ""}`}
+                                    className={`rounded-lg px-2.5 py-1 text-xs transition ${tplKind === p.nombre ? "bg-[#00a884] text-[#0b141a]" : "bg-[#2a3942] text-[#e9edef]"} ${st && st !== "APPROVED" && st !== "DESCONOCIDA" ? "opacity-60" : ""}`}
                                   >
                                     {p.titulo}
                                   </button>
@@ -1152,7 +1229,7 @@ export default function OmniInbox() {
             <button onClick={() => setEmojiOpen((v) => !v)} title="Emojis" className={`mb-1.5 hidden shrink-0 rounded-full p-1 transition sm:block hover:bg-white/5 ${emojiOpen ? "text-[#00a884]" : "text-[#8696a0]"}`}>
               <Smile size={22} />
             </button>
-            <button onClick={pickFile} title="Adjuntar foto" className="mb-1.5 shrink-0 rounded-full p-1 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
+            <button onClick={pickFile} title="Adjuntar foto, audio, video o PDF" className="mb-1.5 shrink-0 rounded-full p-1 text-[#8696a0] transition hover:bg-white/5 hover:text-[#e9edef]">
               <Paperclip size={20} />
             </button>
             <button
@@ -1165,10 +1242,14 @@ export default function OmniInbox() {
             >
               <FileText size={20} />
             </button>
-            <input ref={fileRef} type="file" accept="image/*" onChange={onFile} className="hidden" />
+            <input ref={fileRef} type="file" accept="image/*,audio/*,video/mp4,application/pdf" onChange={onFile} className="hidden" />
             <textarea
               ref={draftRef}
               rows={1}
+              spellCheck
+              lang="es"
+              autoCorrect="on"
+              autoCapitalize="sentences"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -1187,10 +1268,20 @@ export default function OmniInbox() {
               }
               className="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-[#2a3942] px-3 py-2 text-base leading-snug text-[#e9edef] outline-none placeholder:text-[#8696a0] sm:text-sm"
             />
+            {grabando ? (
+              <>
+                <span className="mb-2 shrink-0 animate-pulse text-xs text-[#ef6a6a]">● {Math.floor(segundos / 60)}:{String(segundos % 60).padStart(2, "0")}</span>
+                <button onClick={() => pararVoz(true)} title="Cancelar" aria-label="Cancelar la nota de voz" className="mb-1.5 shrink-0 rounded-full p-1 text-[#8696a0] hover:text-[#ef6a6a]"><X size={20} /></button>
+                <button onClick={() => pararVoz(false)} title="Enviar la nota de voz" aria-label="Enviar la nota de voz" className="mb-0.5 shrink-0 rounded-full bg-[#00a884] p-2.5 text-[#0b141a]"><Square size={18} /></button>
+              </>
+            ) : !draft.trim() ? (
+              <button onClick={grabarVoz} disabled={sending} title="Grabar nota de voz" aria-label="Grabar nota de voz" className="mb-0.5 shrink-0 rounded-full bg-[#00a884] p-2.5 text-[#0b141a] disabled:opacity-40"><Mic size={18} /></button>
+            ) : null}
             <button
               onClick={() => send(draft)}
               disabled={!draft.trim() || sending}
               aria-label="Enviar"
+              style={{ display: grabando || !draft.trim() ? "none" : undefined }}
               className="mb-0.5 shrink-0 rounded-full bg-[#00a884] p-2.5 text-[#0b141a] disabled:opacity-40"
             >
               <Send size={18} />

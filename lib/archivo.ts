@@ -100,3 +100,22 @@ export function servir(cuerpo: BodyInit, mimeOriginal: string, descargar: boolea
     },
   });
 }
+
+/** Enlace temporal (10 min) a un archivo guardado, para que Meta lo descargue al enviarlo por Instagram/Messenger. */
+export async function urlFirmada(ruta: string, segundos = 600): Promise<string | null> {
+  if (!activo()) return null;
+  try {
+    const r = await fetch(`${SB_URL}/storage/v1/object/sign/media/${ruta}`, {
+      method: "POST",
+      headers: { ...auth(), "Content-Type": "application/json" },
+      body: JSON.stringify({ expiresIn: segundos }),
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const d = (await r.json()) as { signedURL?: string };
+    if (!d.signedURL) return null;
+    return d.signedURL.startsWith("http") ? d.signedURL : `${SB_URL}/storage/v1${d.signedURL.startsWith("/") ? "" : "/"}${d.signedURL}`;
+  } catch {
+    return null;
+  }
+}

@@ -9,6 +9,7 @@
 import { randomUUID } from "crypto";
 import { loadJSON, saveJSON, sb, usingSupabase } from "./store";
 import type { Stage } from "./types";
+import { archivarUrl } from "./archivo";
 import {
   etapaDe, temperaturaDe, limpiarFicha,
   type Temperatura, type Bandeja, type FichaCliente, type CambioChat,
@@ -178,17 +179,30 @@ export async function fusionarHistorial(
   if (nombre && c.nombre !== nombre && (c.nombre === c.id || /\(DM\)$/.test(c.nombre))) { c.nombre = nombre; renombrado = true; }
   const limpio = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 1500);
   const app = canal === "instagram" ? "Instagram" : "Messenger";
+  // Los enlaces de archivos de Meta caducan: se copian al archivo permanente (de a 5 a la vez)
+  // para que las fotos/videos del historial se vean siempre.
+  const guardados = new Map<string, string>();
+  const urls = [...new Set(mensajes.map((m) => m.adj?.url).filter((u): u is string => !!u && /^https:\/\//.test(u)))];
+  for (let i = 0; i < urls.length; i += 5) {
+    await Promise.all(urls.slice(i, i + 5).map(async (u) => guardados.set(u, await archivarUrl(u))));
+  }
+  let reparados = 0;
   let nuevos = 0;
-  for (const m of mensajes) {
+  for (const m0 of mensajes) {
+    const m = m0.adj?.url && guardados.get(m0.adj.url) ? { ...m0, adj: { ...m0.adj, url: guardados.get(m0.adj.url)! } } : m0;
     const t = limpio(m.text);
     const ts = +new Date(m.at);
-    const ya = c.messages.some(
+    const x0 = c.messages.find(
       (x) =>
         (x.sender === "coleccionista") === m.deCliente &&
         Math.abs(+new Date(x.at) - ts) <= 3 * 60 * 1000 &&
         (t ? limpio(x.text) === t : !x.text && !!(x.img || x.adj)),
     );
-    if (ya) continue;
+    if (x0) {
+      // ya estaba: si su archivo sigue con el enlace que caduca, se cambia por la copia guardada
+      if (x0.adj && m.adj?.url.startsWith("/api/media/s/") && /^https?:\/\//.test(x0.adj.url)) { x0.adj = { ...x0.adj, url: m.adj.url }; reparados++; }
+      continue;
+    }
     c.messages.push({
       id: "h" + ts.toString(36) + Math.random().toString(36).slice(2, 6),
       sender: m.deCliente ? "coleccionista" : "equipo",
@@ -200,8 +214,8 @@ export async function fusionarHistorial(
     nuevos++;
   }
   if (!nuevos && estado === "actualizado") {
-    if (renombrado) await writeOne(c); // al menos el nombre nuevo
-    return { estado: "igual", nuevos: 0 };
+    if (renombrado || reparados) await writeOne(c); // el nombre nuevo o los archivos reparados
+    return { estado: reparados ? "actualizado" : "igual", nuevos: 0 };
   }
   c.messages.sort((a, b) => +new Date(a.at) - +new Date(b.at));
   if (c.messages.length > MAX_MSGS) {
