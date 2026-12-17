@@ -32,7 +32,10 @@ export async function POST(req: Request) {
   const miMaestro = s.permisos.agenda_todas ? null : (await findByEmail(s.email))?.maestroId || "-";
   const mias = <T extends { maestroId: string }>(l: T[]) => (miMaestro === null ? l : l.filter((c) => c.maestroId === miMaestro));
   if (miMaestro !== null) {
-    const previa = (b.item?.id || b.id) ? (await getCitas()).find((x) => x.id === (b.item?.id || b.id)) : undefined;
+    // se revisa el mismo id que usa cada acción: upsert → item.id, delete → id
+    const objetivo = b.action === "delete" ? b.id : b.action === "upsert" ? b.item?.id : undefined;
+    if (b.action !== "upsert" && b.action !== "delete") return Response.json({ error: "acción inválida" }, { status: 400 });
+    const previa = objetivo ? (await getCitas()).find((x) => x.id === String(objetivo)) : undefined;
     if ((previa && previa.maestroId !== miMaestro) || (b.action === "upsert" && b.item?.maestroId !== miMaestro))
       return Response.json({ error: "Solo puedes agendar y editar las citas de tu propia agenda" }, { status: 403 });
   }
