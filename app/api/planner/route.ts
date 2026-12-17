@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { randomUUID } from "crypto";
-import { verifySession } from "@/lib/auth";
+import { verifyStaff } from "@/lib/auth";
 import { loadJSON, saveJSON } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ export interface Campaign {
 
 async function requireSession() {
   const c = await cookies();
-  return verifySession(c.get("lr_session")?.value);
+  return verifyStaff(c.get("lr_session")?.value);
 }
 
 export async function GET() {

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { verifySession } from "@/lib/auth";
+import { verifyStaff } from "@/lib/auth";
 import { getComments, patchComment } from "@/lib/comments";
 import { replyComment, likeComment, hideComment } from "@/lib/meta-send";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 async function requireSession() {
   const c = await cookies();
-  return verifySession(c.get("lr_session")?.value);
+  return verifyStaff(c.get("lr_session")?.value);
 }
 
 export async function GET() {

@@ -34,6 +34,11 @@ export async function GET(req: Request) {
   if (!code) {
     return NextResponse.redirect(new URL("/?gcal=error", url.origin));
   }
+  // Anti-CSRF: el «state» tiene que coincidir con el que se guardó al iniciar la conexión
+  const esperado = (await cookies()).get("g_cal_state")?.value;
+  if (!esperado || state !== esperado) {
+    return NextResponse.redirect(new URL("/?gcal=error", url.origin));
+  }
 
   try {
     const tokens = await exchangeCode(code);
@@ -47,6 +52,7 @@ export async function GET(req: Request) {
       if (ses) await guardarConexion(ses.email, ses.name, tokens.refresh_token).catch(() => {});
     }
     const res = NextResponse.redirect(new URL("/?gcal=connected", url.origin));
+    res.cookies.delete("g_cal_state");
     res.cookies.set("g_at", tokens.access_token, {
       httpOnly: true,
       sameSite: "lax",

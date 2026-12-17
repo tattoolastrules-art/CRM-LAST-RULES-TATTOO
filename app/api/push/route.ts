@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { verifySession } from "@/lib/auth";
+import { verifyStaff } from "@/lib/auth";
 import { addPushSub, removePushSub, pushConfigured } from "@/lib/push";
 
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const c = await cookies();
-  if (!(await verifySession(c.get("lr_session")?.value)))
+  if (!(await verifyStaff(c.get("lr_session")?.value)))
     return Response.json({ error: "no_autorizado" }, { status: 403 });
   const b = await req.json();
   if (b.action === "subscribe" && b.sub) { await addPushSub(b.sub); return Response.json({ ok: true }); }

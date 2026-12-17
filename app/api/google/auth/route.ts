@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { authUrl, hasCreds } from "@/lib/google";
 
 export const runtime = "nodejs";
@@ -11,5 +12,9 @@ export async function GET() {
       { status: 400 },
     );
   }
-  return NextResponse.redirect(authUrl());
+  // «state» aleatorio guardado en una cookie: el callback solo acepta la respuesta de este mismo navegador
+  const state = "cal." + randomUUID();
+  const res = NextResponse.redirect(authUrl(undefined, state));
+  res.cookies.set("g_cal_state", state, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 600, path: "/" });
+  return res;
 }
