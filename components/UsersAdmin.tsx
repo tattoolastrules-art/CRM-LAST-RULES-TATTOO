@@ -77,16 +77,16 @@ export default function UsersAdmin() {
           {users.map((u) => {
             const locked = u.id === "chato" && !soyOwner;
             return (
-            <div key={u.id} className="flex items-center gap-3 rounded-lg border border-line/60 bg-navy-soft px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 truncate text-sm font-medium text-bone">
+            <div key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line/60 bg-navy-soft px-3 py-2.5">
+              <div className="min-w-[55%] flex-1 basis-[55%] sm:basis-0">
+                <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-bone">
                   {u.name || u.email}
                   {u.role === "admin" && <ShieldCheck size={13} className="text-gold" />}
                   {u.id === "chato" && (
                     <span className="rounded-full bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gold">PRODY-G</span>
                   )}
                 </div>
-                <div className="truncate text-[11px] text-bone-dim">{u.email}</div>
+                <div className="break-all text-[11px] text-bone-dim">{u.email}</div>
               </div>
               <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-bone-dim">{roles.find((r) => r.id === u.role)?.nombre || u.role}</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] ${u.hasPassword ? "bg-[#3FB37F]/15 text-[#3FB37F]" : "bg-[#D8A24A]/15 text-[#D8A24A]"}`}>
@@ -97,7 +97,7 @@ export default function UsersAdmin() {
               ) : (
                 <>
                   <button onClick={() => { setEditing(null); setPwFor(u); setPw(""); }} title="Asignar contraseña" className="text-bone-dim hover:text-gold-soft"><KeyRound size={15} /></button>
-                  <button onClick={() => { setPwFor(null); setEditing({ id: u.id, name: u.name, email: u.email, role: u.role, activo: u.activo }); }} className="text-bone-dim hover:text-gold-soft"><Pencil size={15} /></button>
+                  <button onClick={() => { setPwFor(null); setEditing({ id: u.id, name: u.name, email: u.email, role: u.role, activo: u.activo, maestroId: u.maestroId || "", agendaEmail: u.agendaEmail || "" }); }} className="text-bone-dim hover:text-gold-soft"><Pencil size={15} /></button>
                   <button onClick={() => { if (confirm("¿Eliminar usuario?")) post({ action: "delete", id: u.id }); }} className="text-bone-dim hover:text-red-400"><Trash2 size={15} /></button>
                 </>
               )}
